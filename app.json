@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "MABS",
+    "slug": "mabs-app",
+    "version": "1.0.0",
+    "sdkVersion": "54.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#3E1C00"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.mabsgh.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "MABS needs your location to find nearby drivers.",
+        "NSLocationAlwaysUsageDescription": "MABS needs your location to track your ride."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#3E1C00"
+      },
+      "package": "com.mabsgh.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "YOUR_GOOGLE_MAPS_API_KEY"
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "MABS needs your location to find nearby drivers and track your ride."
+        }
+      ]
+    ]
+  }
+}
