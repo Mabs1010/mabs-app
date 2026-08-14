@@ -28,7 +28,9 @@
       "package": "com.mabsgh.app",
       "permissions": [
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ],
       "config": {
         "googleMaps": {
@@ -43,6 +45,11 @@
           "locationAlwaysAndWhenInUsePermission": "MABS needs your location to find nearby drivers and track your ride."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "06a75d58-b1cb-4a41-882d-e6e5ff2f9595"
+      }
+    }
   }
 }
