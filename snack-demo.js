@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, Animated, Dimensions } from 'react-native';
 
 const C = {
   primary: '#D4A017', secondary: '#3E1C00', white: '#FFFFFF',
@@ -562,7 +562,7 @@ export default function App() {
       </TouchableOpacity>
     </ScrollView>
   );
-
+ 
   // ── ADMIN ─────────────────────────────────────────────────
   if (screen === 'admin') return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }}>
