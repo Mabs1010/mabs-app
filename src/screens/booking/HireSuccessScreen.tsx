@@ -1,88 +1,71 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { COLORS } from '../../utils/constants';
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { useRideStore } from '../../store/rideStore';
+import { Button, Card, colors, Icon, KeyValue, Row, Screen, space, Txt } from '../../ui';
 
 export default function HireSuccessScreen({ navigation }: any) {
   const { hireBooking, resetRide } = useRideStore();
+  const pop = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.sequence([
+      Animated.spring(pop, { toValue: 1, useNativeDriver: true, tension: 70, friction: 7 }),
+      Animated.timing(fade, { toValue: 1, duration: 350, useNativeDriver: true }),
+    ]).start();
+  }, []);
+
+  const total = Math.max(0, (hireBooking?.estimatedPrice ?? 0) - (hireBooking?.promoDiscount ?? 0));
+
+  const goHome = () => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] }); };
+  // RideHistory lives inside the tab navigator, so reset into MainTabs with that screen.
+  const goTrips = () => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'RideHistory' } }] }); };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.iconCircle}>
-        <Text style={styles.icon}>✅</Text>
-      </View>
-      <Text style={styles.title}>Booking Confirmed!</Text>
-      <Text style={styles.sub}>Your MABS vehicle has been booked. A driver will be assigned shortly.</Text>
-
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.label}>From</Text>
-          <Text style={styles.value}>{hireBooking?.pickup.address}</Text>
+    <Screen
+      width="narrow"
+      footer={
+        <View style={{ gap: space.xs }}>
+          <Button title="View my trips" onPress={goTrips} />
+          <Button title="Back to home" variant="secondary" onPress={goHome} />
         </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>To</Text>
-          <Text style={styles.value}>{hireBooking?.destination.address}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.label}>Date</Text>
-          <Text style={styles.value}>{hireBooking?.startDate} at {hireBooking?.startTime}</Text>
-        </View>
-        {hireBooking?.tripMode === 'long' && (
-          <View style={styles.row}>
-            <Text style={styles.label}>Duration</Text>
-            <Text style={styles.value}>{hireBooking.days} {hireBooking.days === 1 ? 'day' : 'days'}</Text>
-          </View>
-        )}
-        <View style={[styles.row, styles.totalRow]}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>
-            GH₵{Math.max(0, (hireBooking?.estimatedPrice ?? 0) - (hireBooking?.promoDiscount ?? 0)).toFixed(0)}
-          </Text>
-        </View>
+      }>
+      <View style={styles.hero}>
+        <Animated.View style={[styles.badge, { transform: [{ scale: pop }] }]}>
+          <View style={styles.badgeInner}><Icon name="check" size={40} color={colors.white} strokeWidth={3} /></View>
+        </Animated.View>
+        <Animated.View style={{ opacity: fade, alignItems: 'center' }}>
+          <Txt variant="h1" align="center">Booking confirmed</Txt>
+          <Txt variant="body" color={colors.inkSoft} align="center" style={{ marginTop: space.xs, maxWidth: 320 }}>
+            Your vehicle is reserved. We'll assign a driver and text you their details.
+          </Txt>
+        </Animated.View>
       </View>
 
-      <Text style={styles.hint}>📱 You'll receive an SMS confirmation and driver details soon.</Text>
-
-      <TouchableOpacity
-        style={styles.btn}
-        onPress={() => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] }); }}>
-        <Text style={styles.btnText}>Back to Home</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.historyBtn}
-        onPress={() => { resetRide(); navigation.navigate('MainTabs'); }}>
-        <Text style={styles.historyBtnText}>View My Bookings</Text>
-      </TouchableOpacity>
-    </View>
+      <Animated.View style={{ opacity: fade }}>
+        <Card>
+          <KeyValue label="From" value={hireBooking?.pickup.address.split(',')[0] ?? '—'} />
+          <KeyValue label="To" value={hireBooking?.destination.address.split(',')[0] ?? '—'} />
+          <KeyValue label="Date" value={hireBooking ? `${hireBooking.startDate} · ${hireBooking.startTime}` : '—'} />
+          {hireBooking?.tripMode === 'long' ? (
+            <KeyValue label="Duration" value={`${hireBooking.days} ${hireBooking.days === 1 ? 'day' : 'days'}`} />
+          ) : null}
+          <KeyValue label="Passengers" value={`${hireBooking?.passengers ?? 1}`} />
+          <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.xs }} />
+          <KeyValue label="Total" value={`GH₵${total.toFixed(0)}`} strong />
+        </Card>
+        <Row gap={space.sm} style={styles.hint}>
+          <Icon name="phone" size={18} color={colors.goldText} />
+          <Txt variant="small" style={{ flex: 1 }}>An SMS confirmation is on its way.</Txt>
+        </Row>
+      </Animated.View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white, padding: 24, justifyContent: 'center', alignItems: 'center' },
-  iconCircle: {
-    width: 100, height: 100, borderRadius: 50,
-    backgroundColor: '#FFF3CC', justifyContent: 'center', alignItems: 'center', marginBottom: 20,
-  },
-  icon: { fontSize: 52 },
-  title: { fontSize: 26, fontWeight: '900', color: COLORS.text, marginBottom: 10, textAlign: 'center' },
-  sub: { fontSize: 14, color: COLORS.textLight, textAlign: 'center', lineHeight: 22, marginBottom: 28, paddingHorizontal: 20 },
-  card: {
-    backgroundColor: COLORS.background, borderRadius: 16, padding: 16,
-    width: '100%', marginBottom: 20,
-  },
-  row: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-  label: { fontSize: 13, color: COLORS.textLight },
-  value: { fontSize: 13, fontWeight: '600', color: COLORS.text, flex: 1, textAlign: 'right' },
-  totalRow: { borderTopWidth: 1, borderTopColor: COLORS.lightGray, paddingTop: 10, marginTop: 4 },
-  totalLabel: { fontSize: 15, fontWeight: '700', color: COLORS.primary },
-  totalValue: { fontSize: 20, fontWeight: '900', color: COLORS.primary },
-  hint: { fontSize: 13, color: COLORS.textLight, textAlign: 'center', marginBottom: 28, paddingHorizontal: 20 },
-  btn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 16,
-    paddingHorizontal: 48, marginBottom: 12,
-  },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
-  historyBtn: { paddingVertical: 12 },
-  historyBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 14 },
+  hero: { alignItems: 'center', paddingTop: space.xxl, paddingBottom: space.xl, gap: space.lg },
+  badge: { width: 104, height: 104, borderRadius: 52, backgroundColor: colors.successSoft, alignItems: 'center', justifyContent: 'center' },
+  badgeInner: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
+  hint: { marginTop: space.md, padding: space.md, borderRadius: 14, backgroundColor: colors.goldSoft },
 });

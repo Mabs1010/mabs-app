@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  FlatList, TextInput, Alert,
-} from 'react-native';
-import { COLORS, VEHICLE_TYPES, GHANA_CITIES } from '../../utils/constants';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
+import { VEHICLE_TYPES } from '../../utils/constants';
 import { useRideStore } from '../../store/rideStore';
+import {
+  Alert, AppBar, Button, Card, colors, fonts, IconButton, IconTile, KeyValue, radius, Row, Screen, space, Txt,
+} from '../../ui';
 
 interface Stop {
   id: string;
   address: string;
 }
+
+const STOP_FEE = 5; // GH₵ per extra stop (matches backend EXTRA_STOP_FEE)
+const MAX_STOPS = 5;
 
 export default function MultiStopScreen({ navigation }: any) {
   const { pickup, selectedVehicleType } = useRideStore();
@@ -19,13 +22,13 @@ export default function MultiStopScreen({ navigation }: any) {
   ]);
 
   const vehicle = VEHICLE_TYPES.find((v) => v.id === selectedVehicleType) ?? VEHICLE_TYPES[0];
-  const stopFee = 5; // GH₵5 per extra stop
-  const extraStops = stops.filter((s) => s.address).length - 1;
-  const extraCharge = Math.max(0, extraStops) * stopFee;
+  const extraStops = Math.max(0, stops.filter((s) => s.address.trim()).length - 1);
+  const extraCharge = extraStops * STOP_FEE;
 
   const addStop = () => {
-    if (stops.length >= 5) { Alert.alert('Max 5 stops allowed'); return; }
-    setStops((prev) => [...prev, { id: Date.now().toString(), address: '' }]);
+    if (stops.length >= MAX_STOPS) { Alert.alert('Stop limit reached', `You can add up to ${MAX_STOPS} stops.`); return; }
+    // insert before the final destination
+    setStops((prev) => [...prev.slice(0, -1), { id: Date.now().toString(), address: '' }, prev[prev.length - 1]]);
   };
 
   const removeStop = (id: string) => {
@@ -34,149 +37,96 @@ export default function MultiStopScreen({ navigation }: any) {
   };
 
   const updateStop = (id: string, address: string) => {
-    setStops((prev) => prev.map((s) => s.id === id ? { ...s, address } : s));
+    setStops((prev) => prev.map((s) => (s.id === id ? { ...s, address } : s)));
   };
 
   const handleContinue = () => {
     const filled = stops.filter((s) => s.address.trim());
-    if (filled.length < 2) { Alert.alert('Add at least 2 stops'); return; }
+    if (filled.length < 2) { Alert.alert('Add your stops', 'Enter at least one stop and a final destination.'); return; }
     navigation.navigate('BookRide', { multiStops: stops, extraCharge });
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Multi-Stop Ride</Text>
-        <View style={{ width: 32 }} />
-      </View>
-
-      <FlatList
-        data={stops}
-        keyExtractor={(s) => s.id}
-        contentContainerStyle={styles.list}
-        ListHeaderComponent={
-          <View>
-            {/* Pickup */}
-            <View style={styles.stopRow}>
-              <View style={[styles.stopDot, { backgroundColor: COLORS.primary }]} />
-              <View style={styles.stopInputBox}>
-                <Text style={styles.stopLabel}>Pickup</Text>
-                <Text style={styles.stopFixed}>{pickup?.address ?? 'Current Location'}</Text>
-              </View>
-            </View>
-            <View style={styles.stopLine} />
+    <Screen
+      header={<AppBar title="Multi-stop ride" subtitle={`Up to ${MAX_STOPS} stops · GH₵${STOP_FEE} per extra stop`} onBack={() => navigation.goBack()} />}
+      footer={<Button title="Continue" iconRight="forward" onPress={handleContinue} />}>
+      <Card padded={false} style={{ paddingVertical: space.sm }}>
+        <View style={styles.row}>
+          <View style={styles.railCol}>
+            <View style={[styles.node, { backgroundColor: colors.gold }]} />
+            <View style={styles.line} />
           </View>
-        }
-        renderItem={({ item, index }) => (
-          <View>
-            <View style={styles.stopRow}>
-              <View style={[
-                styles.stopDot,
-                { backgroundColor: index === stops.length - 1 ? COLORS.secondary : COLORS.accent },
-              ]} />
-              <View style={styles.stopInputBox}>
-                <Text style={styles.stopLabel}>
-                  {index === stops.length - 1 ? 'Final Destination' : `Stop ${index + 1}`}
-                </Text>
+          <View style={styles.field}>
+            <Txt variant="caption">Pickup</Txt>
+            <Txt variant="bodyStrong" numberOfLines={1}>{pickup?.address ?? 'Current location'}</Txt>
+          </View>
+        </View>
+
+        {stops.map((stop, index) => {
+          const last = index === stops.length - 1;
+          return (
+            <View key={stop.id} style={styles.row}>
+              <View style={styles.railCol}>
+                <View style={[styles.node, last ? styles.nodeEnd : styles.nodeStop]} />
+                {!last ? <View style={styles.line} /> : null}
+              </View>
+              <View style={styles.field}>
+                <Txt variant="caption">{last ? 'Final destination' : `Stop ${index + 1}`}</Txt>
                 <TextInput
-                  style={styles.stopInput}
-                  placeholder={index === stops.length - 1 ? 'Where are you going?' : 'Add a stop...'}
-                  value={item.address}
-                  onChangeText={(v) => updateStop(item.id, v)}
+                  style={styles.input}
+                  placeholder={last ? 'Where does the trip end?' : 'Add a stop'}
+                  placeholderTextColor={colors.placeholder}
+                  value={stop.address}
+                  onChangeText={(v) => updateStop(stop.id, v)}
                 />
               </View>
-              {stops.length > 2 && index < stops.length - 1 && (
-                <TouchableOpacity style={styles.removeBtn} onPress={() => removeStop(item.id)}>
-                  <Text style={styles.removeBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
+              {stops.length > 2 && !last ? (
+                <IconButton icon="close" variant="soft" size={34} onPress={() => removeStop(stop.id)} accessibilityLabel="Remove stop" />
+              ) : <View style={{ width: 34 }} />}
             </View>
-            {index < stops.length - 1 && <View style={styles.stopLine} />}
-          </View>
-        )}
-        ListFooterComponent={
-          <View>
-            <TouchableOpacity style={styles.addStopBtn} onPress={addStop}>
-              <Text style={styles.addStopIcon}>+</Text>
-              <Text style={styles.addStopText}>Add another stop</Text>
-            </TouchableOpacity>
+          );
+        })}
+      </Card>
 
-            {extraCharge > 0 && (
-              <View style={styles.feeNote}>
-                <Text style={styles.feeNoteText}>
-                  +GH₵{extraCharge} for {extraStops} extra {extraStops === 1 ? 'stop' : 'stops'}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.infoCard}>
-              <Text style={styles.infoIcon}>{vehicle.icon}</Text>
-              <View>
-                <Text style={styles.infoVehicle}>{vehicle.name}</Text>
-                <Text style={styles.infoSub}>GH₵{vehicle.baseFare} base + GH₵5 per extra stop</Text>
-              </View>
-            </View>
-
-            <TouchableOpacity style={styles.btn} onPress={handleContinue}>
-              <Text style={styles.btnText}>Continue</Text>
-            </TouchableOpacity>
-          </View>
-        }
+      <Button
+        title="Add another stop"
+        variant="secondary"
+        icon="plus"
+        size="md"
+        onPress={addStop}
+        disabled={stops.length >= MAX_STOPS}
+        style={{ marginTop: space.md }}
       />
-    </View>
+
+      <Card style={{ marginTop: space.xl }}>
+        <Row gap={space.sm}>
+          <IconTile icon={vehicle.icon} tone="gold" />
+          <View style={{ flex: 1 }}>
+            <Txt variant="bodyStrong">{vehicle.name}</Txt>
+            <Txt variant="small">GH₵{vehicle.baseFare} base fare</Txt>
+          </View>
+        </Row>
+        <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.md }} />
+        <KeyValue label="Extra stops" value={String(extraStops)} />
+        <KeyValue label="Stop fees" value={`GH₵${extraCharge}`} strong />
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  row: { flexDirection: 'row', alignItems: 'stretch', gap: space.sm, paddingHorizontal: space.md, minHeight: 64 },
+  railCol: { width: 14, alignItems: 'center', paddingTop: 22 },
+  node: { width: 12, height: 12, borderRadius: 6 },
+  nodeStop: { backgroundColor: colors.surface, borderWidth: 3, borderColor: colors.inkSoft },
+  nodeEnd: { backgroundColor: colors.espresso, borderRadius: 3 },
+  line: { flex: 1, width: 2, backgroundColor: colors.border, marginTop: 4 },
+  field: {
+    flex: 1, justifyContent: 'center', paddingVertical: space.xs, gap: 2,
+    borderBottomWidth: 1, borderBottomColor: colors.border, alignSelf: 'stretch',
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  list: { padding: 16 },
-  stopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stopDot: { width: 14, height: 14, borderRadius: 7, marginTop: 4 },
-  stopLine: { width: 2, height: 24, backgroundColor: COLORS.lightGray, marginLeft: 6, marginVertical: 2 },
-  stopInputBox: {
-    flex: 1, backgroundColor: COLORS.white, borderRadius: 12,
-    padding: 12, borderWidth: 1, borderColor: COLORS.lightGray,
+  input: {
+    fontFamily: fonts.semibold, fontSize: 15, color: colors.ink, padding: 0, height: 24,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
-  stopLabel: { fontSize: 11, color: COLORS.textLight, marginBottom: 4 },
-  stopFixed: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  stopInput: { fontSize: 14, color: COLORS.text, padding: 0 },
-  removeBtn: {
-    width: 28, height: 28, borderRadius: 14,
-    backgroundColor: '#FFEBEE', justifyContent: 'center', alignItems: 'center',
-  },
-  removeBtnText: { color: COLORS.error, fontSize: 14, fontWeight: '700' },
-  addStopBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: COLORS.white, borderRadius: 12, padding: 14,
-    borderWidth: 1.5, borderColor: COLORS.primary, borderStyle: 'dashed',
-    marginTop: 12, marginBottom: 16,
-  },
-  addStopIcon: { fontSize: 20, color: COLORS.primary, fontWeight: '700' },
-  addStopText: { color: COLORS.primary, fontWeight: '700', fontSize: 14 },
-  feeNote: {
-    backgroundColor: '#FFF8E1', borderRadius: 10, padding: 10, marginBottom: 12,
-  },
-  feeNoteText: { color: '#F57F17', fontWeight: '600', fontSize: 13 },
-  infoCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#FFF3CC', borderRadius: 12, padding: 14, marginBottom: 20,
-  },
-  infoIcon: { fontSize: 28 },
-  infoVehicle: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
-  infoSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  btn: {
-    backgroundColor: COLORS.primary, borderRadius: 14,
-    paddingVertical: 16, alignItems: 'center',
-  },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
 });

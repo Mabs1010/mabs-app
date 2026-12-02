@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { registerRootComponent } from 'expo';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -7,24 +8,41 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import AppNavigator from './src/navigation/AppNavigator';
 import { useAuthStore } from './src/store/authStore';
 import { useLoyaltyStore } from './src/store/loyaltyStore';
-import { COLORS } from './src/utils/constants';
+import { useSettingsStore } from './src/store/settingsStore';
+import {
+  useFonts, PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { colors, DialogHost, fonts } from './src/ui';
 
 function AppContent() {
   const { isLoading, restoreSession } = useAuthStore();
   const { loadPoints } = useLoyaltyStore();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold,
+  });
+  // Fall back to system fonts rather than block the app if fonts fail to load
+  const fontsReady = fontsLoaded || !!fontError;
 
   useEffect(() => {
     const init = async () => {
       // Safety timeout — never get stuck loading
+      // (also resolve `onboarded`, otherwise the splash stayed up forever when
+      // AsyncStorage failed or was slow — the timeout only cleared isLoading)
       const timeout = setTimeout(() => {
         useAuthStore.setState({ isLoading: false });
+        setOnboarded((v) => (v === null ? false : v));
       }, 3000);
 
-      await Promise.all([
+      await Promise.allSettled([
         restoreSession(),
         loadPoints(),
-        AsyncStorage.getItem('onboarded').then((val) => setOnboarded(!!val)),
+        useSettingsStore.getState().loadSettings(), // was only loaded when Settings was opened
+        AsyncStorage.getItem('onboarded')
+          .then((val) => setOnboarded(!!val))
+          .catch(() => setOnboarded(false)),
       ]);
 
       clearTimeout(timeout);
@@ -32,12 +50,12 @@ function AppContent() {
     init();
   }, []);
 
-  if (isLoading || onboarded === null) {
+  if (isLoading || onboarded === null || !fontsReady) {
     return (
       <View style={styles.splash}>
-        <Text style={styles.logo}>MABS</Text>
-        <Text style={styles.tagline}>Ghana's Fastest Ride Service</Text>
-        <ActivityIndicator color={COLORS.primary} style={{ marginTop: 40 }} size="large" />
+        <View style={styles.mark}><Text style={styles.markText}>M</Text></View>
+        <Text style={[styles.logo, fontsLoaded && { fontFamily: fonts.extrabold }]}>MABS</Text>
+        <ActivityIndicator color={colors.gold} style={{ marginTop: 32 }} />
       </View>
     );
   }
@@ -51,16 +69,20 @@ export default function App() {
       <SafeAreaProvider>
         <StatusBar style="light" />
         <AppContent />
+        <DialogHost />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 
+registerRootComponent(App);
+
 const styles = StyleSheet.create({
-  splash: {
-    flex: 1, backgroundColor: COLORS.secondary,
-    justifyContent: 'center', alignItems: 'center',
+  splash: { flex: 1, backgroundColor: colors.espresso, justifyContent: 'center', alignItems: 'center' },
+  mark: {
+    width: 72, height: 72, borderRadius: 22, backgroundColor: colors.gold,
+    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
   },
-  logo: { fontSize: 72, fontWeight: '900', color: COLORS.primary, letterSpacing: 6 },
-  tagline: { fontSize: 16, color: 'rgba(255,255,255,0.7)', marginTop: 8 },
+  markText: { fontSize: 40, fontWeight: '900', color: colors.espresso },
+  logo: { fontSize: 28, fontWeight: '800', color: colors.onDark, letterSpacing: 6 },
 });

@@ -1,150 +1,114 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { VEHICLE_TYPES } from '../../utils/constants';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, Alert,
-} from 'react-native';
-import { COLORS, VEHICLE_TYPES } from '../../utils/constants';
+  Alert, AppBar, Button, Card, Chip, colors, IconTile, KeyValue, radius, RadioRow, Screen, SectionHeader, space, Txt,
+} from '../../ui';
 
-const HOURS = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`);
-const DAYS = ['Today', 'Tomorrow', 'In 2 days', 'In 3 days', 'In 4 days', 'In 5 days', 'In 6 days'];
+const HOURS = Array.from({ length: 18 }, (_, i) => i + 5); // 05:00 – 22:00
+
+function nextDays(n: number) {
+  const fmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    const [weekday, ...rest] = fmt.format(d).replace(',', '').split(' ');
+    return { label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : weekday, date: rest.join(' '), full: fmt.format(d) };
+  });
+}
 
 export default function ScheduleRideScreen({ navigation }: any) {
+  const days = useMemo(() => nextDays(7), []);
   const [selectedDay, setSelectedDay] = useState(0);
-  const [selectedHour, setSelectedHour] = useState('08:00');
-  const [vehicleType, setVehicleType] = useState('mabs_go');
+  const [selectedHour, setSelectedHour] = useState<number | null>(null);
+  const [vehicleType, setVehicleType] = useState(VEHICLE_TYPES[0].id);
+  const nowHour = new Date().getHours();
+  const isPast = (h: number) => selectedDay === 0 && h <= nowHour;
+  const timeLabel = selectedHour === null ? '—' : `${String(selectedHour).padStart(2, '0')}:00`;
 
   const handleSchedule = () => {
+    if (selectedHour === null || isPast(selectedHour)) {
+      Alert.alert('Pick a time', 'Choose a pickup time later than now.');
+      return;
+    }
+    // TODO(upgrade): persist via a /rides/schedule endpoint + reminder push.
+    if (!DEMO_FALLBACKS) {
+      Alert.alert('Coming soon', 'Scheduled rides are not available yet. Please book a ride now instead.');
+      return;
+    }
     Alert.alert(
-      'Ride Scheduled',
-      `Your MABS ride is booked for ${DAYS[selectedDay]} at ${selectedHour}. We'll remind you 30 minutes before.`,
-      [{ text: 'OK', onPress: () => navigation.navigate('MainTabs') }],
+      'Ride scheduled (demo)',
+      `Your ride is booked for ${days[selectedDay].full} at ${timeLabel}. We'll remind you 30 minutes before.`,
+      [{ text: 'Done', onPress: () => navigation.navigate('MainTabs') }],
     );
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Schedule a Ride</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <Screen
+      header={<AppBar title="Schedule a ride" subtitle="Book up to 7 days ahead" onBack={() => navigation.goBack()} />}
+      footer={<Button title={selectedHour === null ? 'Choose a time' : `Schedule for ${timeLabel}`} onPress={handleSchedule} disabled={selectedHour === null} />}>
+      <SectionHeader title="Day" style={{ marginTop: space.xs }} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs, paddingRight: space.lg }}>
+        {days.map((d, i) => {
+          const active = selectedDay === i;
+          return (
+            <Pressable
+              key={d.full}
+              onPress={() => { setSelectedDay(i); if (selectedHour !== null && i === 0 && selectedHour <= nowHour) setSelectedHour(null); }}
+              style={[styles.day, active && styles.dayActive]}>
+              <Txt variant="caption" color={active ? colors.espresso : colors.muted}>{d.label}</Txt>
+              <Txt variant="bodyStrong" color={colors.ink}>{d.date}</Txt>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>📅 Select Day</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayScroll}>
-          {DAYS.map((d, i) => (
-            <TouchableOpacity
-              key={i}
-              style={[styles.dayChip, selectedDay === i && styles.dayChipActive]}
-              onPress={() => setSelectedDay(i)}>
-              <Text style={[styles.dayChipText, selectedDay === i && styles.dayChipTextActive]}>{d}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>⏰ Select Time</Text>
-        <View style={styles.timeGrid}>
-          {HOURS.map((h) => (
-            <TouchableOpacity
+      <SectionHeader title="Pickup time" />
+      <View style={styles.grid}>
+        {HOURS.map((h) => {
+          const disabled = isPast(h);
+          const active = selectedHour === h;
+          return (
+            <Pressable
               key={h}
-              style={[styles.timeChip, selectedHour === h && styles.timeChipActive]}
-              onPress={() => setSelectedHour(h)}>
-              <Text style={[styles.timeChipText, selectedHour === h && styles.timeChipTextActive]}>{h}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+              disabled={disabled}
+              onPress={() => setSelectedHour(h)}
+              style={[styles.time, active && styles.timeActive, disabled && { opacity: 0.35 }]}>
+              <Txt variant="smallStrong" color={active ? colors.espresso : colors.ink}>{`${String(h).padStart(2, '0')}:00`}</Txt>
+            </Pressable>
+          );
+        })}
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>🚗 Vehicle Type</Text>
-        <View style={styles.vehicleRow}>
-          {VEHICLE_TYPES.map((v) => (
-            <TouchableOpacity
-              key={v.id}
-              style={[styles.vehicleCard, vehicleType === v.id && styles.vehicleCardActive]}
-              onPress={() => setVehicleType(v.id)}>
-              <Text style={styles.vehicleIcon}>🚗</Text>
-              <Text style={[styles.vehicleName, vehicleType === v.id && styles.vehicleNameActive]}>{v.name}</Text>
-              <Text style={styles.vehiclePrice}>GH₵{v.baseFare}+</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      <SectionHeader title="Vehicle" />
+      <View style={{ gap: space.xs }}>
+        {VEHICLE_TYPES.map((v) => (
+          <RadioRow key={v.id} icon={v.icon} title={v.name} subtitle={`${v.seats} seats · from GH₵${v.baseFare}`}
+            selected={vehicleType === v.id} onPress={() => setVehicleType(v.id)} />
+        ))}
       </View>
 
-      <View style={styles.summaryCard}>
-        <Text style={styles.summaryTitle}>Booking Summary</Text>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Day</Text>
-          <Text style={styles.summaryValue}>{DAYS[selectedDay]}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Time</Text>
-          <Text style={styles.summaryValue}>{selectedHour}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Vehicle</Text>
-          <Text style={styles.summaryValue}>{VEHICLE_TYPES.find((v) => v.id === vehicleType)?.name}</Text>
-        </View>
-      </View>
-
-      <TouchableOpacity style={styles.btn} onPress={handleSchedule}>
-        <Text style={styles.btnText}>Confirm Schedule</Text>
-      </TouchableOpacity>
-    </ScrollView>
+      <Card variant="tinted" style={{ marginTop: space.xl }}>
+        <Txt variant="overline" color={colors.goldText} style={{ marginBottom: space.xs }}>Summary</Txt>
+        <KeyValue label="Day" value={days[selectedDay].full} />
+        <KeyValue label="Time" value={timeLabel} />
+        <KeyValue label="Vehicle" value={VEHICLE_TYPES.find((v) => v.id === vehicleType)?.name ?? ''} />
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  day: {
+    width: 84, paddingVertical: space.sm, borderRadius: radius.md, alignItems: 'center', gap: 2,
+    backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.border,
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    margin: 16, marginBottom: 0,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
+  dayActive: { backgroundColor: colors.gold, borderColor: colors.gold },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  time: {
+    width: '23%', flexGrow: 1, height: 44, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.border,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  dayScroll: { marginBottom: 4 },
-  dayChip: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 20,
-    paddingHorizontal: 16, paddingVertical: 8, marginRight: 8,
-  },
-  dayChipActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  dayChipText: { fontSize: 13, color: COLORS.textLight, fontWeight: '600' },
-  dayChipTextActive: { color: COLORS.primary },
-  timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  timeChip: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 8, minWidth: 70, alignItems: 'center',
-  },
-  timeChipActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  timeChipText: { fontSize: 13, color: COLORS.textLight, fontWeight: '600' },
-  timeChipTextActive: { color: COLORS.primary },
-  vehicleRow: { flexDirection: 'row', gap: 10 },
-  vehicleCard: { flex: 1, borderRadius: 12, borderWidth: 1.5, borderColor: COLORS.lightGray, padding: 10, alignItems: 'center' },
-  vehicleCardActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  vehicleIcon: { fontSize: 24, marginBottom: 4 },
-  vehicleName: { fontSize: 11, fontWeight: '700', color: COLORS.textLight },
-  vehicleNameActive: { color: COLORS.primary },
-  vehiclePrice: { fontSize: 11, color: COLORS.gray, marginTop: 2 },
-  summaryCard: {
-    backgroundColor: '#FFF3CC', borderRadius: 16, padding: 16,
-    margin: 16, marginBottom: 0,
-  },
-  summaryTitle: { fontSize: 15, fontWeight: '700', color: COLORS.primary, marginBottom: 12 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  summaryLabel: { fontSize: 14, color: COLORS.textLight },
-  summaryValue: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  btn: { backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 16, alignItems: 'center', margin: 16 },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
+  timeActive: { backgroundColor: colors.gold, borderColor: colors.gold },
 });

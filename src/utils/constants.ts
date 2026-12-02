@@ -1,16 +1,18 @@
+import type { IconName } from '../ui/Icon';
+/** Legacy palette, mapped onto the design tokens in src/ui/theme.ts. Prefer `colors` from src/ui. */
 export const COLORS = {
-  primary: '#D4A017',      // MABS gold
-  secondary: '#3E1C00',    // Deep brown (dark backgrounds)
-  accent: '#B8860B',       // Darker gold for highlights
-  background: '#FDF8F0',   // Warm off-white background
+  primary: '#D4A017',
+  secondary: '#24140A',
+  accent: '#8A6200',
+  background: '#FAF7F2',
   white: '#FFFFFF',
   black: '#000000',
-  gray: '#9E9E9E',
-  lightGray: '#EDE0CC',    // Warm light brown-gray
-  success: '#4CAF50',
-  error: '#F44336',
-  text: '#1A0A00',         // Very dark brown for text
-  textLight: '#7D5A3C',    // Medium brown for secondary text
+  gray: '#8C7B6E',
+  lightGray: '#ECE4D8',
+  success: '#16865A',
+  error: '#D2372C',
+  text: '#1C1410',
+  textLight: '#5B4A3E',
 };
 
 export const FONTS = {
@@ -18,7 +20,7 @@ export const FONTS = {
   bold: 'System',
 };
 
-export const API_BASE_URL = 'https://api.mabsgh.com/v1';
+// API base URL lives in src/services/api.ts (EXPO_PUBLIC_API_URL).
 
 export const GHANA_REGIONS = [
   'Greater Accra', 'Ashanti', 'Western', 'Eastern', 'Central',
@@ -37,7 +39,7 @@ export interface VehicleType {
   id: string;
   name: string;
   description: string;
-  icon: string;
+  icon: IconName;
   seats: number;
   pricePerDay: number;       // GH₵ per day for long hire
   pricePerKm: number;        // GH₵ per km for short trips
@@ -51,7 +53,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     id: 'saloon',
     name: 'Saloon Car',
     description: 'Comfortable city & intercity rides',
-    icon: '🚗',
+    icon: 'saloon',
     seats: 4,
     pricePerDay: 350,
     pricePerKm: 3.5,
@@ -63,7 +65,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     id: 'suv',
     name: 'SUV / 4x4',
     description: 'Spacious, great for any terrain',
-    icon: '🚙',
+    icon: 'suv',
     seats: 7,
     pricePerDay: 550,
     pricePerKm: 5.5,
@@ -75,7 +77,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     id: 'pickup',
     name: 'Pickup Truck',
     description: 'Cargo & rugged terrain across Ghana',
-    icon: '🛻',
+    icon: 'pickup',
     seats: 3,
     pricePerDay: 480,
     pricePerKm: 4.8,
@@ -87,7 +89,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     id: 'minivan',
     name: 'Minivan / CVU',
     description: 'Groups, families & long distance',
-    icon: '🚐',
+    icon: 'minivan',
     seats: 10,
     pricePerDay: 650,
     pricePerKm: 6.5,
@@ -99,7 +101,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     id: 'bus',
     name: 'Mini Bus',
     description: 'Corporate & large group travel',
-    icon: '🚌',
+    icon: 'bus',
     seats: 18,
     pricePerDay: 900,
     pricePerKm: 9.0,

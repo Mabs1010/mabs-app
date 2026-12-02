@@ -1,165 +1,135 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRideStore } from '../../store/rideStore';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  TextInput, Alert, Linking, ScrollView,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+  Alert, AppBar, Button, Card, colors, Icon, ListGroup, ListItem, Row, Screen, SectionHeader, shadow, space, TextField, Txt,
+} from '../../ui';
+
+const CONTACTS_KEY = 'sos_contacts';
+
+const HOTLINES = [
+  { label: 'Police', number: '191' },
+  { label: 'Ambulance', number: '193' },
+  { label: 'Fire', number: '192' },
+];
+
+const TIPS = [
+  "Check the driver's name, photo and plate before you get in",
+  'Share your trip with someone you trust',
+  'Sit in the back seat when riding alone',
+  'Trust your instincts. Cancel if something feels wrong',
+];
 
 export default function SOSScreen({ navigation }: any) {
+  const { pickup, destination, driver } = useRideStore();
   const [contacts, setContacts] = useState([
-    { id: '1', name: 'Emergency Contact 1', phone: '' },
-    { id: '2', name: 'Emergency Contact 2', phone: '' },
+    { id: '1', name: '', phone: '' },
+    { id: '2', name: '', phone: '' },
   ]);
+  const pulse = useRef(new Animated.Value(0)).current;
 
-  const updateContact = (id: string, field: string, value: string) => {
-    setContacts((prev) => prev.map((c) => c.id === id ? { ...c, [field]: value } : c));
+  useEffect(() => {
+    AsyncStorage.getItem(CONTACTS_KEY).then((v) => { if (v) setContacts(JSON.parse(v)); }).catch(() => {});
+    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1800, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+
+  const update = (id: string, field: 'name' | 'phone', value: string) =>
+    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, [field]: value } : c)));
+
+  // Previously "Saved" was shown without saving anything.
+  const saveContacts = async () => {
+    await AsyncStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts)).catch(() => {});
+    Alert.alert('Contacts saved', 'Your emergency contacts are stored on this device.');
   };
+
+  const call = (number: string) => Linking.openURL(`tel:${number}`).catch(() => Alert.alert('Call', `Dial ${number} on your phone.`));
 
   const triggerSOS = () => {
-    Alert.alert(
-      '🚨 SOS Alert',
-      'This will call Ghana Police (191) and alert your emergency contacts with your live location.',
-      [
-        { text: 'Cancel' },
-        {
-          text: 'SEND SOS', style: 'destructive', onPress: () => {
-            Linking.openURL('tel:191');
-          },
-        },
-      ],
-    );
+    Alert.alert('Call the police?', 'This will call Ghana Police on 191.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Call 191', style: 'destructive', onPress: () => call('191') },
+    ]);
   };
 
-  const shareTrip = () => {
-    Alert.alert('Trip Shared', 'Your live trip link has been sent to your emergency contacts.');
+  // Previously claimed the trip was "sent" without sending anything — now opens the share sheet.
+  const shareTrip = async () => {
+    const lines = [
+      'I am on a MABS ride.',
+      driver ? `Driver: ${driver.name}, ${driver.vehicleColor ?? ''} ${driver.vehicleMake ?? ''} ${driver.plateNumber ?? ''}` : null,
+      pickup ? `From: ${pickup.address}` : null,
+      destination ? `To: ${destination.address}` : null,
+    ].filter(Boolean);
+    try { await Share.share({ message: lines.join('\n') }); } catch { /* dismissed */ }
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Safety</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <Screen header={<AppBar title="Safety" subtitle="Help is one tap away" onBack={() => navigation.goBack()} />}>
+      <Card style={styles.sosCard}>
+        <Pressable onPress={triggerSOS} accessibilityRole="button" accessibilityLabel="Emergency SOS" style={styles.sosWrap}>
+          <Animated.View style={[styles.sosRing, {
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+          }]} />
+          <View style={styles.sosBtn}>
+            <Icon name="siren" size={30} color={colors.white} />
+            <Txt variant="h2" color={colors.white} style={{ letterSpacing: 2 }}>SOS</Txt>
+          </View>
+        </Pressable>
+        <Txt variant="small" align="center" style={{ marginTop: space.md }}>Tap to call Ghana Police (191)</Txt>
+        <Row gap={space.xs} style={{ marginTop: space.lg }}>
+          {HOTLINES.map((h) => (
+            <Pressable key={h.number} onPress={() => call(h.number)} style={styles.hotline}>
+              <Txt variant="h3">{h.number}</Txt>
+              <Txt variant="caption">{h.label}</Txt>
+            </Pressable>
+          ))}
+        </Row>
+      </Card>
 
-      {/* SOS Button */}
-      <View style={styles.sosSection}>
-        <TouchableOpacity style={styles.sosBtn} onPress={triggerSOS}>
-          <Text style={styles.sosBtnText}>SOS</Text>
-          <Text style={styles.sosBtnSub}>Hold for emergency</Text>
-        </TouchableOpacity>
-        <Text style={styles.sosHint}>Calls Ghana Police (191) and alerts your contacts</Text>
-      </View>
+      <ListGroup style={{ marginTop: space.lg }}>
+        <ListItem icon="share" tone="gold" title="Share my trip" subtitle="Send your driver and route details" onPress={shareTrip} />
+      </ListGroup>
 
-      {/* Share trip */}
-      <TouchableOpacity style={styles.shareBtn} onPress={shareTrip}>
-        <Text style={styles.shareIcon}>📍</Text>
-        <View style={styles.shareInfo}>
-          <Text style={styles.shareTitle}>Share Live Trip</Text>
-          <Text style={styles.shareSub}>Let someone track your ride in real-time</Text>
-        </View>
-        <Text style={styles.shareArrow}>›</Text>
-      </TouchableOpacity>
-
-      {/* Emergency contacts */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Emergency Contacts</Text>
-        {contacts.map((c) => (
-          <View key={c.id} style={styles.contactRow}>
-            <View style={styles.contactAvatar}>
-              <Text style={styles.contactAvatarText}>{c.name[0]}</Text>
-            </View>
-            <View style={styles.contactInputs}>
-              <TextInput
-                style={styles.contactName}
-                placeholder="Contact name"
-                value={c.name}
-                onChangeText={(v) => updateContact(c.id, 'name', v)}
-              />
-              <TextInput
-                style={styles.contactPhone}
-                placeholder="+233 XX XXX XXXX"
-                keyboardType="phone-pad"
-                value={c.phone}
-                onChangeText={(v) => updateContact(c.id, 'phone', v)}
-              />
-            </View>
+      <SectionHeader title="Emergency contacts" />
+      <Card style={{ gap: space.lg }}>
+        {contacts.map((c, i) => (
+          <View key={c.id} style={{ gap: space.xs }}>
+            <Txt variant="smallStrong" color={colors.inkSoft}>Contact {i + 1}</Txt>
+            <TextField placeholder="Name" value={c.name} onChangeText={(v) => update(c.id, 'name', v)}
+              prefix={<Icon name="user" size={18} color={colors.muted} />} />
+            <TextField placeholder="Phone number" keyboardType="phone-pad" value={c.phone} onChangeText={(v) => update(c.id, 'phone', v)}
+              prefix={<Icon name="call" size={18} color={colors.muted} />} />
           </View>
         ))}
-        <TouchableOpacity style={styles.saveContactsBtn} onPress={() => Alert.alert('Saved', 'Emergency contacts updated.')}>
-          <Text style={styles.saveContactsBtnText}>Save Contacts</Text>
-        </TouchableOpacity>
-      </View>
+        <Button title="Save contacts" variant="dark" size="md" onPress={saveContacts} />
+      </Card>
 
-      {/* Safety tips */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Safety Tips</Text>
-        {[
-          'Always verify the driver\'s name and plate number before entering',
-          'Share your trip with a trusted contact',
-          'Sit in the back seat when riding alone',
-          'Trust your instincts — cancel if something feels wrong',
-        ].map((tip, i) => (
-          <View key={i} style={styles.tipRow}>
-            <Text style={styles.tipIcon}>✅</Text>
-            <Text style={styles.tipText}>{tip}</Text>
-          </View>
+      <SectionHeader title="Ride safe" />
+      <Card style={{ gap: space.md }}>
+        {TIPS.map((tip) => (
+          <Row key={tip} gap={space.sm} align="flex-start">
+            <Icon name="check-circle" size={18} color={colors.success} style={{ marginTop: 2 }} />
+            <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>{tip}</Txt>
+          </Row>
         ))}
-      </View>
-    </ScrollView>
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  sosSection: { alignItems: 'center', paddingVertical: 32 },
+  sosCard: { alignItems: 'center', paddingVertical: space.xxl },
+  sosWrap: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center' },
+  sosRing: { position: 'absolute', width: 150, height: 150, borderRadius: 75, backgroundColor: colors.danger },
   sosBtn: {
-    width: 140, height: 140, borderRadius: 70,
-    backgroundColor: COLORS.error, justifyContent: 'center', alignItems: 'center',
-    shadowColor: COLORS.error, shadowOpacity: 0.4, shadowRadius: 20, elevation: 10,
-    marginBottom: 16,
+    width: 128, height: 128, borderRadius: 64, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center',
+    gap: 2, ...shadow.md,
   },
-  sosBtnText: { color: COLORS.white, fontSize: 32, fontWeight: '900' },
-  sosBtnSub: { color: 'rgba(255,255,255,0.8)', fontSize: 11, marginTop: 4 },
-  sosHint: { color: COLORS.textLight, fontSize: 13, textAlign: 'center', paddingHorizontal: 40 },
-  shareBtn: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white,
-    marginHorizontal: 16, borderRadius: 14, padding: 16, marginBottom: 16, gap: 12,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
+  hotline: {
+    flex: 1, alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: 14,
+    backgroundColor: colors.surfaceAlt,
   },
-  shareIcon: { fontSize: 24 },
-  shareInfo: { flex: 1 },
-  shareTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  shareSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  shareArrow: { fontSize: 20, color: COLORS.textLight },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 16,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  contactRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  contactAvatar: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: '#FFF3CC', justifyContent: 'center', alignItems: 'center',
-  },
-  contactAvatarText: { fontSize: 18, fontWeight: '700', color: COLORS.primary },
-  contactInputs: { flex: 1, gap: 4 },
-  contactName: { fontSize: 14, fontWeight: '600', color: COLORS.text, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray, paddingVertical: 4 },
-  contactPhone: { fontSize: 13, color: COLORS.textLight, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray, paddingVertical: 4 },
-  saveContactsBtn: { backgroundColor: COLORS.primary, borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 8 },
-  saveContactsBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
-  tipRow: { flexDirection: 'row', gap: 10, marginBottom: 10, alignItems: 'flex-start' },
-  tipIcon: { fontSize: 16, marginTop: 1 },
-  tipText: { flex: 1, fontSize: 13, color: COLORS.textLight, lineHeight: 20 },
 });

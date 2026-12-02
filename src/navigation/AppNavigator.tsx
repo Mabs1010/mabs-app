@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/authStore';
-import { COLORS } from '../utils/constants';
+import { colors, fonts, radius, shadow, Icon, IconName } from '../ui';
 
 // Auth
 import WelcomeScreen from '../screens/auth/WelcomeScreen';
@@ -44,11 +45,40 @@ import SettingsScreen from '../screens/settings/SettingsScreen';
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
 
-function TabIcon({ emoji, label, focused }: { emoji: string; label: string; focused: boolean }) {
+const TABS: Record<string, { label: string; icon: IconName }> = {
+  Home: { label: 'Home', icon: 'home' },
+  RideHistory: { label: 'Trips', icon: 'clock' },
+  Wallet: { label: 'Wallet', icon: 'wallet' },
+  Profile: { label: 'Account', icon: 'user' },
+};
+
+/** Floating dock — same look on phones and centred (not stretched) on desktop. */
+function Dock({ state, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={tabStyles.iconWrap}>
-      <Text style={tabStyles.emoji}>{emoji}</Text>
-      <Text style={[tabStyles.label, focused && tabStyles.labelActive]}>{label}</Text>
+    <View pointerEvents="box-none" style={[dock.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={dock.bar}>
+        {state.routes.map((route, i) => {
+          const focused = state.index === i;
+          const tab = TABS[route.name];
+          const onPress = () => {
+            const e = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+            if (!focused && !e.defaultPrevented) navigation.navigate(route.name);
+          };
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={tab.label}
+              style={[dock.item, focused && dock.itemActive]}>
+              <Icon name={tab.icon} size={20} color={focused ? colors.espresso : colors.onDarkSoft} strokeWidth={focused ? 2.4 : 2} />
+              {focused ? <Text style={dock.label}>{tab.label}</Text> : null}
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -56,39 +86,37 @@ function TabIcon({ emoji, label, focused }: { emoji: string; label: string; focu
 function MainTabs() {
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: tabStyles.bar,
-        tabBarShowLabel: false,
-      }}>
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{ tabBarIcon: ({ focused }) => <TabIcon emoji="🏠" label="Home" focused={focused} /> }}
-      />
-      <Tab.Screen
-        name="RideHistory"
-        component={RideHistoryScreen}
-        options={{ tabBarIcon: ({ focused }) => <TabIcon emoji="🕐" label="Trips" focused={focused} /> }}
-      />
-      <Tab.Screen
-        name="Wallet"
-        component={WalletScreen}
-        options={{ tabBarIcon: ({ focused }) => <TabIcon emoji="💳" label="Wallet" focused={focused} /> }}
-      />
-      <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{ tabBarIcon: ({ focused }) => <TabIcon emoji="👤" label="Profile" focused={focused} /> }}
-      />
+      tabBar={(props) => <Dock {...props} />}
+      screenOptions={{ headerShown: false }}
+      sceneContainerStyle={{ backgroundColor: colors.canvas }}>
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="RideHistory" component={RideHistoryScreen} />
+      <Tab.Screen name="Wallet" component={WalletScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
 }
 
-function AuthStack() {
+// flex: 1 keeps web cards viewport-high so ScrollViews scroll and sticky footers stay visible
+const stackOptions = { headerShown: false, cardStyle: { flex: 1, backgroundColor: colors.canvas } };
+
+const navTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: colors.canvas, primary: colors.gold, text: colors.ink, border: colors.border, card: colors.surface },
+};
+
+const TITLES: Record<string, string> = {
+  RideHistory: 'Trips', BookRide: 'Book a ride', MultiStop: 'Multi-stop', AvailableCars: 'Available cars',
+  DriverHome: 'Driver', DriverEarnings: 'Earnings', DriverTrip: 'Trip', ScheduleRide: 'Schedule',
+  Hire: 'Hire a vehicle', HireConfirm: 'Confirm hire', HireSuccess: 'Booking confirmed',
+  RideTracking: 'Your ride', SOS: 'Safety', AdminDashboard: 'Admin', DriverRegister: 'Drive with MABS',
+  OTP: 'Verify', Profile: 'Account',
+};
+
+function AuthStack({ showOnboarding }: { showOnboarding: boolean }) {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+    <Stack.Navigator screenOptions={stackOptions}>
+      {showOnboarding && <Stack.Screen name="Onboarding" component={OnboardingScreen} />}
       <Stack.Screen name="Welcome" component={WelcomeScreen} />
       <Stack.Screen name="Login" component={LoginScreen} />
       <Stack.Screen name="OTP" component={OTPScreen} />
@@ -100,7 +128,7 @@ function AuthStack() {
 
 function MainStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={stackOptions}>
       <Stack.Screen name="MainTabs" component={MainTabs} />
       <Stack.Screen name="BookRide" component={BookRideScreen} />
       <Stack.Screen name="MultiStop" component={MultiStopScreen} />
@@ -128,36 +156,22 @@ function MainStack() {
 export default function AppNavigator({ initialOnboarded = true }: { initialOnboarded?: boolean }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   return (
-    <NavigationContainer>
-      {isAuthenticated ? <MainStack /> : (
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-          {!initialOnboarded && <Stack.Screen name="Onboarding" component={OnboardingScreen} />}
-          <Stack.Screen name="Welcome" component={WelcomeScreen} />
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="OTP" component={OTPScreen} />
-          <Stack.Screen name="Register" component={RegisterScreen} />
-          <Stack.Screen name="DriverRegister" component={DriverRegisterScreen} />
-        </Stack.Navigator>
-      )}
+    <NavigationContainer
+      theme={navTheme}
+      documentTitle={{ formatter: (_o, route) => (route?.name ? `${TITLES[route.name] ?? route.name} · MABS` : 'MABS') }}>
+      {isAuthenticated ? <MainStack /> : <AuthStack showOnboarding={!initialOnboarded} />}
     </NavigationContainer>
   );
 }
 
-const tabStyles = StyleSheet.create({
+const dock = StyleSheet.create({
+  wrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: 16 },
   bar: {
-    backgroundColor: COLORS.white,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.lightGray,
-    height: 64,
-    paddingBottom: 8,
-    paddingTop: 6,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4,
+    width: '100%', maxWidth: 420, padding: 6, borderRadius: radius.pill,
+    backgroundColor: colors.espresso, ...shadow.lg,
   },
-  iconWrap: { alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 22 },
-  label: { fontSize: 10, color: COLORS.textLight, marginTop: 2, fontWeight: '600' },
-  labelActive: { color: COLORS.primary },
+  item: { flex: 1, height: 48, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  itemActive: { flex: 1.6, backgroundColor: colors.gold },
+  label: { fontFamily: fonts.bold, fontSize: 13, color: colors.espresso },
 });
