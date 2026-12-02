@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { VEHICLE_TYPES } from '../../utils/constants';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, TextInput, Alert, ActivityIndicator,
-} from 'react-native';
-import { COLORS, VEHICLE_TYPES } from '../../utils/constants';
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconTile, KeyValue, RadioRow, Row, Screen,
+  SectionHeader, space, TextField, Txt,
+} from '../../ui';
 import { useRideStore } from '../../store/rideStore';
+import { createHireBooking, validatePromo } from '../../services/api';
+import { dmyToIso } from '../../utils/date';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 
-const VALID_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15, INTERCITY20: 20 };
+// Offline/demo promo list — only used when the backend can't be reached in dev.
+const DEMO_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15, INTERCITY20: 20 };
 
 export default function HireConfirmScreen({ navigation }: any) {
   const { hireBooking, setHireBooking } = useRideStore();
@@ -14,275 +19,163 @@ export default function HireConfirmScreen({ navigation }: any) {
   const [promoApplied, setPromoApplied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [payMethod, setPayMethod] = useState<'wallet' | 'momo' | 'cash'>('momo');
+  const [promoError, setPromoError] = useState('');
 
   if (!hireBooking) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <Text style={{ color: COLORS.textLight }}>No booking data. Please go back.</Text>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginTop: 16 }}>
-          <Text style={{ color: COLORS.primary, fontWeight: '700' }}>← Go Back</Text>
-        </TouchableOpacity>
-      </View>
+      <Screen header={<AppBar title="Confirm hire" onBack={() => navigation.goBack()} />}>
+        <EmptyState icon="route" title="Nothing to confirm" message="Start a new hire booking to see it here." action="Go back" onAction={() => navigation.goBack()} />
+      </Screen>
     );
   }
 
   const vehicle = VEHICLE_TYPES.find((v) => v.id === hireBooking.vehicleTypeId) ?? VEHICLE_TYPES[0];
   const finalPrice = Math.max(0, hireBooking.estimatedPrice - hireBooking.promoDiscount);
 
-  const applyPromo = () => {
-    const discount = VALID_PROMOS[promoCode.toUpperCase()];
-    if (discount) {
-      setHireBooking({ ...hireBooking, promoDiscount: discount });
-      setPromoApplied(true);
-      Alert.alert('Promo Applied!', `GH₵${discount} discount added.`);
-    } else {
-      Alert.alert('Invalid Code', 'This promo code is not valid.');
+  const applyDiscount = (discount: number) => {
+    setHireBooking({ ...hireBooking, promoDiscount: discount });
+    setPromoApplied(true);
+    setPromoError('');
+  };
+
+  const applyPromo = async () => {
+    const code = promoCode.trim().toUpperCase();
+    if (!code) return;
+    try {
+      const res = await validatePromo(code);
+      applyDiscount(res.data.discount ?? 0);
+    } catch (err: any) {
+      const demoDiscount = !err?.response && DEMO_FALLBACKS ? DEMO_PROMOS[code] : undefined;
+      if (demoDiscount) applyDiscount(demoDiscount);
+      else setPromoError(err?.response?.data?.error ?? 'This promo code is not valid.');
     }
   };
 
+  // Previously this only waited 1.5 s and showed "Booking Confirmed!" —
+  // nothing was ever sent to the backend.
   const handleBook = async () => {
+    const isoDate = dmyToIso(hireBooking.startDate);
+    if (!isoDate) {
+      Alert.alert('Invalid date', 'Please go back and enter the date as DD/MM/YYYY.');
+      return;
+    }
     setLoading(true);
     try {
-      await new Promise((r) => setTimeout(r, 1500));
+      await createHireBooking({
+        vehicleType: hireBooking.vehicleTypeId,
+        tripMode: hireBooking.tripMode,
+        pickupAddress: hireBooking.pickup.address,
+        pickupLat: hireBooking.pickup.latitude,
+        pickupLng: hireBooking.pickup.longitude,
+        destinationAddress: hireBooking.destination.address,
+        destLat: hireBooking.destination.latitude,
+        destLng: hireBooking.destination.longitude,
+        startDate: isoDate,
+        startTime: hireBooking.startTime,
+        days: hireBooking.days,
+        passengers: hireBooking.passengers,
+        notes: hireBooking.notes,
+        estimatedKm: hireBooking.estimatedKm,
+        estimatedPrice: hireBooking.estimatedPrice,
+        promoCode: promoApplied ? promoCode.trim().toUpperCase() : undefined,
+        paymentMethod: payMethod,
+      });
       navigation.reset({ index: 0, routes: [{ name: 'HireSuccess' }] });
-    } catch {
-      Alert.alert('Booking Failed', 'Could not complete your booking. Please try again.');
+    } catch (err: any) {
+      if (!err?.response && DEMO_FALLBACKS) {
+        // Dev only: backend unreachable — show the success screen for demoing.
+        navigation.reset({ index: 0, routes: [{ name: 'HireSuccess' }] });
+      } else {
+        Alert.alert('Booking Failed', err?.response?.data?.error ?? 'Could not complete your booking. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  const from = hireBooking.pickup.address.split(',')[0];
+  const to = hireBooking.destination.address.split(',')[0];
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Confirm Booking</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <Screen
+      header={<AppBar title="Review your hire" subtitle="Check the details before you book" onBack={() => navigation.goBack()} />}
+      footer={<Button title={`Confirm and book · GH₵${finalPrice.toFixed(0)}`} onPress={handleBook} loading={loading} />}>
+      <Card variant="dark">
+        <Row gap={space.sm}>
+          <IconTile icon={vehicle.icon} tone="dark" size={52} />
+          <View style={{ flex: 1 }}>
+            <Txt variant="h3" color={colors.onDark}>{vehicle.name}</Txt>
+            <Txt variant="small" color={colors.onDarkSoft}>Up to {vehicle.seats} passengers</Txt>
+          </View>
+          <Badge label={hireBooking.tripMode === 'long' ? 'Multi-day' : 'Same-day'} tone="gold" />
+        </Row>
+        <View style={styles.routeBox}>
+          <View style={{ flex: 1 }}>
+            <Txt variant="caption" color={colors.onDarkMuted}>From</Txt>
+            <Txt variant="h3" color={colors.onDark} numberOfLines={1}>{from}</Txt>
+          </View>
+          <View style={styles.routeArrow}><Icon name="forward" size={16} color={colors.espresso} /></View>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Txt variant="caption" color={colors.onDarkMuted}>To</Txt>
+            <Txt variant="h3" color={colors.onDark} numberOfLines={1}>{to}</Txt>
+          </View>
+        </View>
+      </Card>
 
-      {/* Vehicle card */}
-      <View style={styles.vehicleCard}>
-        <Text style={styles.vehicleIcon}>{vehicle?.icon}</Text>
-        <View style={styles.vehicleInfo}>
-          <Text style={styles.vehicleName}>{vehicle?.name}</Text>
-          <Text style={styles.vehicleDesc}>{vehicle?.description}</Text>
-          <Text style={styles.vehicleSeats}>👥 Up to {vehicle?.seats} passengers</Text>
-        </View>
-        <View style={styles.tripBadge}>
-          <Text style={styles.tripBadgeText}>
-            {hireBooking.tripMode === 'long' ? '🗺️ Long Hire' : '⚡ Short Trip'}
-          </Text>
-        </View>
-      </View>
-
-      {/* Trip details */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Trip Details</Text>
-        <View style={styles.detailRow}>
-          <Text style={styles.detailIcon}>📍</Text>
-          <View style={styles.detailInfo}>
-            <Text style={styles.detailLabel}>From</Text>
-            <Text style={styles.detailValue}>{hireBooking.pickup.address}</Text>
-          </View>
-        </View>
-        <View style={styles.detailDivider} />
-        <View style={styles.detailRow}>
-          <Text style={styles.detailIcon}>🏁</Text>
-          <View style={styles.detailInfo}>
-            <Text style={styles.detailLabel}>To</Text>
-            <Text style={styles.detailValue}>{hireBooking.destination.address}</Text>
-          </View>
-        </View>
-        <View style={styles.detailDivider} />
-        <View style={styles.detailRow}>
-          <Text style={styles.detailIcon}>📅</Text>
-          <View style={styles.detailInfo}>
-            <Text style={styles.detailLabel}>Date & Time</Text>
-            <Text style={styles.detailValue}>{hireBooking.startDate} at {hireBooking.startTime}</Text>
-          </View>
-        </View>
-        {hireBooking.tripMode === 'long' && (
-          <>
-            <View style={styles.detailDivider} />
-            <View style={styles.detailRow}>
-              <Text style={styles.detailIcon}>🗓️</Text>
-              <View style={styles.detailInfo}>
-                <Text style={styles.detailLabel}>Duration</Text>
-                <Text style={styles.detailValue}>{hireBooking.days} {hireBooking.days === 1 ? 'day' : 'days'}</Text>
-              </View>
-            </View>
-          </>
-        )}
-        <View style={styles.detailDivider} />
-        <View style={styles.detailRow}>
-          <Text style={styles.detailIcon}>👥</Text>
-          <View style={styles.detailInfo}>
-            <Text style={styles.detailLabel}>Passengers</Text>
-            <Text style={styles.detailValue}>{hireBooking.passengers}</Text>
-          </View>
-        </View>
+      <SectionHeader title="Trip details" />
+      <Card>
+        <KeyValue label="Date" value={hireBooking.startDate} />
+        <KeyValue label="Pickup time" value={hireBooking.startTime} />
+        {hireBooking.tripMode === 'long' ? <KeyValue label="Duration" value={`${hireBooking.days} ${hireBooking.days === 1 ? 'day' : 'days'}`} /> : null}
+        <KeyValue label="Passengers" value={String(hireBooking.passengers)} />
+        <KeyValue label="Distance" value={`~${hireBooking.estimatedKm} km`} />
         {hireBooking.notes ? (
-          <>
-            <View style={styles.detailDivider} />
-            <View style={styles.detailRow}>
-              <Text style={styles.detailIcon}>📝</Text>
-              <View style={styles.detailInfo}>
-                <Text style={styles.detailLabel}>Notes</Text>
-                <Text style={styles.detailValue}>{hireBooking.notes}</Text>
-              </View>
-            </View>
-          </>
+          <View style={styles.notes}><Txt variant="caption">Notes</Txt><Txt variant="small" color={colors.ink}>{hireBooking.notes}</Txt></View>
         ) : null}
+      </Card>
+
+      <SectionHeader title="Payment" />
+      <View style={{ gap: space.xs }}>
+        <RadioRow icon="phone" title="Mobile Money" subtitle="MTN, Telecel or AirtelTigo" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+        <RadioRow icon="wallet" title="MABS Wallet" subtitle="Pay from your balance" selected={payMethod === 'wallet'} onPress={() => setPayMethod('wallet')} />
+        <RadioRow icon="cash" title="Cash" subtitle="Pay the driver directly" selected={payMethod === 'cash'} onPress={() => setPayMethod('cash')} />
       </View>
 
-      {/* Payment method */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Payment Method</Text>
-        {[
-          { id: 'momo', label: 'Mobile Money', icon: '📱' },
-          { id: 'wallet', label: 'MABS Wallet', icon: '💜' },
-          { id: 'cash', label: 'Cash to Driver', icon: '💵' },
-        ].map((m) => (
-          <TouchableOpacity
-            key={m.id}
-            style={[styles.payRow, payMethod === m.id && styles.payRowActive]}
-            onPress={() => setPayMethod(m.id as any)}>
-            <Text style={styles.payIcon}>{m.icon}</Text>
-            <Text style={[styles.payLabel, payMethod === m.id && styles.payLabelActive]}>{m.label}</Text>
-            <View style={[styles.radio, payMethod === m.id && styles.radioActive]}>
-              {payMethod === m.id && <View style={styles.radioDot} />}
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <SectionHeader title="Price" />
+      <Card>
+        <KeyValue
+          label={hireBooking.tripMode === 'long' ? `GH₵${vehicle.pricePerDay} × ${hireBooking.days} ${hireBooking.days === 1 ? 'day' : 'days'}` : `Base fare + ${hireBooking.estimatedKm} km`}
+          value={`GH₵${hireBooking.estimatedPrice.toFixed(0)}`}
+        />
+        {hireBooking.promoDiscount > 0 ? <KeyValue label="Promo discount" value={`−GH₵${hireBooking.promoDiscount}`} valueColor={colors.success} /> : null}
+        <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.xs }} />
+        <KeyValue label="Total" value={`GH₵${finalPrice.toFixed(0)}`} strong />
+        <Txt variant="caption" style={{ marginTop: space.xs }}>Fuel and driver included. Final price may vary slightly.</Txt>
+      </Card>
 
-      {/* Promo */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Promo Code</Text>
-        {!promoApplied ? (
-          <View style={styles.promoRow}>
-            <TextInput
-              style={styles.promoInput}
-              placeholder="Enter promo code"
-              value={promoCode}
-              onChangeText={setPromoCode}
-              autoCapitalize="characters"
-            />
-            <TouchableOpacity style={styles.promoBtn} onPress={applyPromo}>
-              <Text style={styles.promoBtnText}>Apply</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.promoApplied}>
-            <Text style={styles.promoAppliedText}>✅ GH₵{hireBooking.promoDiscount} discount applied</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Price breakdown */}
-      <View style={styles.priceCard}>
-        <Text style={styles.priceTitle}>Price Breakdown</Text>
-        <View style={styles.priceRow}>
-          <Text style={styles.priceLabel}>
-            {hireBooking.tripMode === 'long'
-              ? `GH₵${vehicle?.pricePerDay} × ${hireBooking.days} days`
-              : `Base fare + ${hireBooking.estimatedKm}km`}
-          </Text>
-          <Text style={styles.priceValue}>GH₵{hireBooking.estimatedPrice.toFixed(0)}</Text>
-        </View>
-        {hireBooking.promoDiscount > 0 && (
-          <View style={styles.priceRow}>
-            <Text style={[styles.priceLabel, { color: '#388E3C' }]}>Promo discount</Text>
-            <Text style={[styles.priceValue, { color: '#388E3C' }]}>−GH₵{hireBooking.promoDiscount}</Text>
-          </View>
-        )}
-        <View style={[styles.priceRow, styles.priceTotalRow]}>
-          <Text style={styles.priceTotalLabel}>Total</Text>
-          <Text style={styles.priceTotalValue}>GH₵{finalPrice.toFixed(0)}</Text>
-        </View>
-        <Text style={styles.priceNote}>Fuel included · Driver provided · Price may vary slightly</Text>
-      </View>
-
-      <TouchableOpacity style={styles.btn} onPress={handleBook} disabled={loading}>
-        {loading
-          ? <ActivityIndicator color={COLORS.white} />
-          : <Text style={styles.btnText}>Confirm & Book — GH₵{finalPrice.toFixed(0)}</Text>}
-      </TouchableOpacity>
-    </ScrollView>
+      {!promoApplied ? (
+        <TextField
+          placeholder="Promo code"
+          value={promoCode}
+          onChangeText={(v) => { setPromoCode(v); setPromoError(''); }}
+          autoCapitalize="characters"
+          error={promoError}
+          style={{ marginTop: space.md }}
+          prefix={<Icon name="ticket" size={18} color={colors.muted} />}
+          right={<Button title="Apply" variant="dark" size="sm" full={false} onPress={applyPromo} disabled={!promoCode.trim()} />}
+        />
+      ) : (
+        <View style={{ marginTop: space.md }}><Badge label={`${promoCode.toUpperCase()} applied · GH₵${hireBooking.promoDiscount} off`} tone="success" icon="check" /></View>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  routeBox: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.lg, paddingTop: space.lg,
+    borderTopWidth: 1, borderTopColor: colors.espressoLine,
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  vehicleCard: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white,
-    margin: 16, borderRadius: 16, padding: 16, gap: 12,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  vehicleIcon: { fontSize: 40 },
-  vehicleInfo: { flex: 1 },
-  vehicleName: { fontSize: 17, fontWeight: '800', color: COLORS.text },
-  vehicleDesc: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  vehicleSeats: { fontSize: 12, color: COLORS.primary, marginTop: 4, fontWeight: '600' },
-  tripBadge: { backgroundColor: '#FFF3CC', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  tripBadgeText: { fontSize: 12, color: COLORS.primary, fontWeight: '700' },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 14,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 4 },
-  detailIcon: { fontSize: 18, marginTop: 2 },
-  detailInfo: { flex: 1 },
-  detailLabel: { fontSize: 11, color: COLORS.textLight, marginBottom: 2 },
-  detailValue: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  detailDivider: { height: 1, backgroundColor: COLORS.lightGray, marginVertical: 8, marginLeft: 30 },
-  payRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12, borderRadius: 10, paddingHorizontal: 8, marginBottom: 4,
-  },
-  payRowActive: { backgroundColor: '#FFF3CC' },
-  payIcon: { fontSize: 22 },
-  payLabel: { flex: 1, fontSize: 15, color: COLORS.text, fontWeight: '500' },
-  payLabelActive: { color: COLORS.primary, fontWeight: '700' },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: COLORS.lightGray, justifyContent: 'center', alignItems: 'center' },
-  radioActive: { borderColor: COLORS.primary },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.primary },
-  promoRow: { flexDirection: 'row', gap: 8 },
-  promoInput: {
-    flex: 1, borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10,
-    paddingHorizontal: 12, height: 46, fontSize: 14, color: COLORS.text,
-  },
-  promoBtn: { backgroundColor: COLORS.primary, borderRadius: 10, paddingHorizontal: 18, justifyContent: 'center' },
-  promoBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
-  promoApplied: { backgroundColor: '#E8F5E9', borderRadius: 10, padding: 12 },
-  promoAppliedText: { color: '#388E3C', fontWeight: '600', fontSize: 14 },
-  priceCard: {
-    backgroundColor: '#FFF3CC', borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 14,
-  },
-  priceTitle: { fontSize: 15, fontWeight: '700', color: COLORS.primary, marginBottom: 12 },
-  priceRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  priceLabel: { fontSize: 13, color: COLORS.textLight },
-  priceValue: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  priceTotalRow: { borderTopWidth: 1, borderTopColor: COLORS.primary, paddingTop: 10, marginTop: 4 },
-  priceTotalLabel: { fontSize: 16, fontWeight: '700', color: COLORS.primary },
-  priceTotalValue: { fontSize: 24, fontWeight: '900', color: COLORS.primary },
-  priceNote: { fontSize: 11, color: COLORS.textLight, marginTop: 8, fontStyle: 'italic' },
-  btn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 18,
-    alignItems: 'center', marginHorizontal: 16,
-  },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
+  routeArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  notes: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, gap: 2 },
 });

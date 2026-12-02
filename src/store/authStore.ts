@@ -15,6 +15,23 @@ export interface User {
   rating: number;
 }
 
+/**
+ * The API returns Supabase rows in snake_case (id_type, id_verified, …) while
+ * the app uses camelCase. Storing the raw row left idType/idNumber undefined
+ * on the Profile screen.
+ */
+export const fromApiUser = (raw: any): User => ({
+  id: raw.id,
+  name: raw.name ?? '',
+  phone: raw.phone ?? '',
+  email: raw.email ?? undefined,
+  idType: raw.idType ?? raw.id_type ?? 'ghana_card',
+  idNumber: raw.idNumber ?? raw.id_number ?? '',
+  idVerified: raw.idVerified ?? raw.id_verified ?? false,
+  profilePhoto: raw.profilePhoto ?? raw.profile_photo ?? undefined,
+  rating: Number(raw.rating ?? 5),
+});
+
 interface AuthState {
   user: User | null;
   token: string | null;
@@ -56,7 +73,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const tokenVal = token[1];
       const userVal = userJson[1];
       if (tokenVal && userVal) {
-        set({ token: tokenVal, user: JSON.parse(userVal), isAuthenticated: true });
+        set({ token: tokenVal, user: fromApiUser(JSON.parse(userVal)), isAuthenticated: true });
       }
     } catch {
       // session restore failed, stay logged out

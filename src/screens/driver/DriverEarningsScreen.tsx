@@ -1,139 +1,69 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { COLORS } from '../../utils/constants';
+import { StyleSheet, View } from 'react-native';
+import { AppBar, Card, colors, Icon, ListGroup, ListItem, radius, Row, Screen, SectionHeader, Segmented, space, Stat, Txt } from '../../ui';
 
+// TODO(upgrade): GET /drivers/earnings?period=…
 const MOCK_EARNINGS = [
-  { id: 'e1', date: 'Today', trips: 8, gross: 420, commission: 84, net: 336 },
-  { id: 'e2', date: 'Yesterday', trips: 6, gross: 310, commission: 62, net: 248 },
-  { id: 'e3', date: 'Mon', trips: 10, gross: 530, commission: 106, net: 424 },
-  { id: 'e4', date: 'Sun', trips: 5, gross: 260, commission: 52, net: 208 },
-  { id: 'e5', date: 'Sat', trips: 12, gross: 640, commission: 128, net: 512 },
+  { id: 'e1', date: 'Today', trips: 8, gross: 420, net: 336 },
+  { id: 'e2', date: 'Yesterday', trips: 6, gross: 310, net: 248 },
+  { id: 'e3', date: 'Mon', trips: 10, gross: 530, net: 424 },
+  { id: 'e4', date: 'Sun', trips: 5, gross: 260, net: 208 },
+  { id: 'e5', date: 'Sat', trips: 12, gross: 640, net: 512 },
 ];
 
-const PERIODS = ['This Week', 'This Month', 'All Time'];
-
 export default function DriverEarningsScreen({ navigation }: any) {
-  const [period, setPeriod] = useState('This Week');
-
+  const [period, setPeriod] = useState<'week' | 'month' | 'all'>('week');
   const totalNet = MOCK_EARNINGS.reduce((s, e) => s + e.net, 0);
   const totalTrips = MOCK_EARNINGS.reduce((s, e) => s + e.trips, 0);
   const totalGross = MOCK_EARNINGS.reduce((s, e) => s + e.gross, 0);
+  const max = Math.max(...MOCK_EARNINGS.map((e) => e.net));
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>My Earnings</Text>
-        <View style={{ width: 32 }} />
+    <Screen header={<AppBar title="Earnings" onBack={() => navigation.goBack()} />}>
+      <Segmented
+        options={[{ value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }, { value: 'all', label: 'All time' }]}
+        value={period}
+        onChange={setPeriod}
+      />
+
+      <View style={styles.hero}>
+        <Txt variant="overline" color={colors.onDarkMuted}>You earned</Txt>
+        <Txt variant="display" color={colors.onDark} style={{ marginTop: 4 }}>GH₵{totalNet.toLocaleString()}</Txt>
+        <View style={styles.chart}>
+          {[...MOCK_EARNINGS].reverse().map((e) => (
+            <View key={e.id} style={styles.barCol}>
+              <View style={[styles.bar, { height: `${(e.net / max) * 100}%` }, e.date === 'Today' && { backgroundColor: colors.gold }]} />
+              <Txt variant="caption" color={colors.onDarkMuted}>{e.date.slice(0, 3)}</Txt>
+            </View>
+          ))}
+        </View>
       </View>
 
-      {/* Period selector */}
-      <View style={styles.periodRow}>
-        {PERIODS.map((p) => (
-          <TouchableOpacity
-            key={p}
-            style={[styles.periodBtn, period === p && styles.periodBtnActive]}
-            onPress={() => setPeriod(p)}>
-            <Text style={[styles.periodText, period === p && styles.periodTextActive]}>{p}</Text>
-          </TouchableOpacity>
+      <Row gap={space.xs} align="stretch" style={{ marginTop: space.md }}>
+        <Stat label="Trips" value={String(totalTrips)} />
+        <Stat label="Gross fares" value={`GH₵${totalGross}`} />
+      </Row>
+
+      <Card variant="tinted" style={styles.note}>
+        <Icon name="info" size={18} color={colors.goldText} />
+        <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>MABS keeps a 20% commission per trip. You keep 80%.</Txt>
+      </Card>
+
+      <SectionHeader title="Daily breakdown" />
+      <ListGroup>
+        {MOCK_EARNINGS.map((e) => (
+          <ListItem key={e.id} icon="calendar" title={e.date} subtitle={`${e.trips} trips · GH₵${e.gross} gross`}
+            right={<Txt variant="bodyStrong" color={colors.success}>GH₵{e.net}</Txt>} />
         ))}
-      </View>
-
-      {/* Summary cards */}
-      <View style={styles.summaryRow}>
-        <View style={[styles.summaryCard, { backgroundColor: COLORS.primary }]}>
-          <Text style={styles.summaryValue}>GH₵{totalNet}</Text>
-          <Text style={styles.summaryLabel}>Net Earnings</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, { color: COLORS.primary }]}>{totalTrips}</Text>
-          <Text style={styles.summaryLabel}>Total Trips</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, { color: COLORS.primary }]}>GH₵{totalGross}</Text>
-          <Text style={styles.summaryLabel}>Gross</Text>
-        </View>
-      </View>
-
-      {/* Commission note */}
-      <View style={styles.commissionNote}>
-        <Text style={styles.commissionText}>
-          💡 MABS commission: 20% per trip. You keep 80%.
-        </Text>
-      </View>
-
-      {/* Daily breakdown */}
-      <Text style={styles.sectionTitle}>Daily Breakdown</Text>
-      {MOCK_EARNINGS.map((e) => (
-        <View key={e.id} style={styles.earningRow}>
-          <View style={styles.earningLeft}>
-            <Text style={styles.earningDate}>{e.date}</Text>
-            <Text style={styles.earningTrips}>{e.trips} trips</Text>
-          </View>
-          <View style={styles.earningRight}>
-            <Text style={styles.earningNet}>GH₵{e.net}</Text>
-            <Text style={styles.earningGross}>Gross: GH₵{e.gross}</Text>
-          </View>
-        </View>
-      ))}
-
-      {/* Payout button */}
-      <TouchableOpacity style={styles.payoutBtn}>
-        <Text style={styles.payoutBtnText}>Request Payout — GH₵{totalNet}</Text>
-      </TouchableOpacity>
-    </ScrollView>
+      </ListGroup>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  periodRow: { flexDirection: 'row', padding: 16, gap: 8 },
-  periodBtn: {
-    flex: 1, paddingVertical: 10, borderRadius: 10,
-    borderWidth: 1.5, borderColor: COLORS.lightGray, alignItems: 'center',
-  },
-  periodBtnActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  periodText: { fontSize: 12, color: COLORS.textLight, fontWeight: '600' },
-  periodTextActive: { color: COLORS.primary },
-  summaryRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 14 },
-  summaryCard: {
-    flex: 1, borderRadius: 14, padding: 14, alignItems: 'center',
-    backgroundColor: COLORS.white,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, elevation: 2,
-  },
-  summaryValue: { fontSize: 18, fontWeight: '900', color: COLORS.white, marginBottom: 4 },
-  summaryLabel: { fontSize: 10, color: COLORS.textLight, textAlign: 'center' },
-  commissionNote: {
-    backgroundColor: '#FFF8E1', borderRadius: 10, padding: 12,
-    marginHorizontal: 16, marginBottom: 16,
-  },
-  commissionText: { fontSize: 12, color: '#F57F17' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, paddingHorizontal: 16, marginBottom: 10 },
-  earningRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    backgroundColor: COLORS.white, borderRadius: 12, padding: 16,
-    marginHorizontal: 16, marginBottom: 10,
-    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
-  },
-  earningLeft: {},
-  earningDate: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  earningTrips: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  earningRight: { alignItems: 'flex-end' },
-  earningNet: { fontSize: 18, fontWeight: '900', color: COLORS.primary },
-  earningGross: { fontSize: 11, color: COLORS.textLight, marginTop: 2 },
-  payoutBtn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 16,
-    alignItems: 'center', marginHorizontal: 16, marginTop: 8,
-  },
-  payoutBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '800' },
+  hero: { marginTop: space.lg, backgroundColor: colors.espresso, borderRadius: radius.xl, padding: space.xl },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, height: 120, marginTop: space.xl },
+  barCol: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  bar: { width: '100%', maxWidth: 36, borderRadius: 8, backgroundColor: 'rgba(212,160,23,0.35)', minHeight: 6 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.md, padding: space.md },
 });

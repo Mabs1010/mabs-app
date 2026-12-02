@@ -63,6 +63,7 @@ interface RideState {
   setDestination: (location: Location) => void;
   setVehicleType: (type: string) => void;
   setDriver: (driver: Driver) => void;
+  setRideId: (id: string | null) => void;
   setStatus: (status: RideStatus) => void;
   setNearbyDrivers: (drivers: Driver[]) => void;
   setEstimates: (price: number, time: number) => void;
@@ -88,14 +89,17 @@ export const useRideStore = create<RideState>((set) => ({
   setDestination: (location) => set({ destination: location }),
   setVehicleType: (type) => set({ selectedVehicleType: type }),
   setDriver: (driver) => set({ driver }),
+  setRideId: (id) => set({ rideId: id }),
   setStatus: (status) => set({ status }),
   setNearbyDrivers: (drivers) => set({ nearbyDrivers: drivers }),
   setEstimates: (price, time) => set({ estimatedPrice: price, estimatedTime: time }),
   setTripMode: (mode) => set({ tripMode: mode }),
   setHireBooking: (booking) => set({ hireBooking: booking }),
+  // Keeps `pickup` (the rider's current location): HomeScreen only fetches it
+  // on first mount, so clearing it here broke the next booking with
+  // "Location needed" until the app was restarted.
   resetRide: () =>
     set({
-      pickup: null,
       destination: null,
       driver: null,
       rideId: null,

@@ -1,145 +1,121 @@
-import React, { useState, useRef } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  FlatList, Dimensions,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+import React, { useRef, useState } from 'react';
+import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Button, colors, Icon, IconName, Logo, radius, space, Txt } from '../../ui';
 
-const { width } = Dimensions.get('window');
-
-const SLIDES = [
+const SLIDES: { id: string; icon: IconName; kicker: string; title: string; subtitle: string }[] = [
   {
-    id: '1',
-    icon: '🚗',
-    title: 'Ghana\'s Fastest Ride Service',
-    subtitle: 'Book a saloon, SUV, pickup or minivan anywhere across Ghana in seconds.',
-    bg: COLORS.secondary,
+    id: '1', icon: 'car', kicker: 'Rides',
+    title: 'Get anywhere in Ghana, fast',
+    subtitle: 'Book a saloon, SUV, pickup or minivan in seconds, with fares shown before you ride.',
   },
   {
-    id: '2',
-    icon: '🗺️',
-    title: 'Intercity & Long Distance',
-    subtitle: 'Need a car for days? Hire a vehicle from Accra to Kumasi, Tamale and beyond.',
-    bg: '#5C2A00',
+    id: '2', icon: 'route', kicker: 'Intercity hire',
+    title: 'Long trips, handled',
+    subtitle: 'Hire a vehicle for a day or a week, from Accra to Kumasi, Tamale and beyond.',
   },
   {
-    id: '3',
-    icon: '💳',
-    title: 'Pay with MoMo',
-    subtitle: 'MTN MoMo, Vodafone Cash, AirtelTigo Money or cash. Your choice, always.',
-    bg: '#2A1000',
+    id: '3', icon: 'phone', kicker: 'Payments',
+    title: 'Pay the way you like',
+    subtitle: 'MTN MoMo, Telecel Cash, AirtelTigo Money, your MABS wallet or cash.',
   },
   {
-    id: '4',
-    icon: '🛡️',
-    title: 'Safe & Verified',
-    subtitle: 'All drivers are verified with Ghana Card or Voter\'s ID. Ride with confidence.',
-    bg: COLORS.secondary,
+    id: '4', icon: 'shield-check', kicker: 'Safety',
+    title: 'Verified drivers only',
+    subtitle: 'Every driver is checked with a Ghana Card or Voter ID. SOS is one tap away.',
   },
 ];
 
 export default function OnboardingScreen({ navigation }: any) {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [current, setCurrent] = useState(0);
   const listRef = useRef<FlatList>(null);
+  const last = current === SLIDES.length - 1;
 
-  const handleNext = () => {
-    if (current < SLIDES.length - 1) {
-      listRef.current?.scrollToIndex({ index: current + 1 });
-      setCurrent(current + 1);
-    } else {
-      handleDone();
-    }
+  const goTo = (i: number) => {
+    listRef.current?.scrollToIndex({ index: i, animated: true });
+    setCurrent(i);
   };
 
   const handleDone = async () => {
-    await AsyncStorage.setItem('onboarded', 'true');
+    await AsyncStorage.setItem('onboarded', 'true').catch(() => {});
     navigation.replace('Welcome');
   };
 
-  const renderSlide = ({ item }: any) => (
-    <View style={[styles.slide, { backgroundColor: item.bg }]}>
-      <Text style={styles.icon}>{item.icon}</Text>
-      <Text style={styles.title}>{item.title}</Text>
-      <Text style={styles.subtitle}>{item.subtitle}</Text>
-    </View>
-  );
-
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={styles.top}>
+        <Logo size={30} dark />
+        {!last ? (
+          <Button title="Skip" variant="light" size="sm" full={false} onPress={handleDone} />
+        ) : null}
+      </View>
+
       <FlatList
         ref={listRef}
         data={SLIDES}
-        renderItem={renderSlide}
         keyExtractor={(i) => i.id}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => {
-          const idx = Math.round(e.nativeEvent.contentOffset.x / width);
-          setCurrent(idx);
-        }}
+        getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
+        onMomentumScrollEnd={(e) => setCurrent(Math.round(e.nativeEvent.contentOffset.x / width))}
+        renderItem={({ item }) => (
+          <View style={[styles.slide, { width }]}>
+            <View style={styles.slideInner}>
+              <View style={styles.art}>
+                <View style={[styles.ring, styles.ringOuter]} />
+                <View style={[styles.ring, styles.ringInner]} />
+                <View style={styles.artCore}>
+                  <Icon name={item.icon} size={44} color={colors.espresso} strokeWidth={2.2} />
+                </View>
+              </View>
+              <Txt variant="overline" color={colors.gold} align="center">{item.kicker}</Txt>
+              <Txt variant="display" color={colors.onDark} align="center" style={styles.title}>{item.title}</Txt>
+              <Txt variant="body" color={colors.onDarkSoft} align="center" style={styles.subtitle}>{item.subtitle}</Txt>
+            </View>
+          </View>
+        )}
       />
 
-      {/* Dots */}
-      <View style={styles.dotsRow}>
-        {SLIDES.map((_, i) => (
-          <View key={i} style={[styles.dot, i === current && styles.dotActive]} />
-        ))}
-      </View>
-
-      {/* Buttons */}
-      <View style={styles.btnRow}>
-        <TouchableOpacity onPress={handleDone}>
-          <Text style={styles.skipText}>Skip</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
-          <Text style={styles.nextBtnText}>
-            {current === SLIDES.length - 1 ? 'Get Started' : 'Next →'}
-          </Text>
-        </TouchableOpacity>
+      <View style={[styles.bottom, { paddingBottom: insets.bottom + space.xl }]}>
+        <View style={styles.dots}>
+          {SLIDES.map((s, i) => (
+            <View key={s.id} style={[styles.dot, i === current && styles.dotActive]} />
+          ))}
+        </View>
+        <Button
+          title={last ? 'Get started' : 'Continue'}
+          iconRight="forward"
+          onPress={last ? handleDone : () => goTo(current + 1)}
+        />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.secondary },
-  slide: {
-    width,
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 40,
+  container: { flex: 1, backgroundColor: colors.espresso },
+  top: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: space.xl, paddingVertical: space.md, width: '100%', maxWidth: 560, alignSelf: 'center', minHeight: 68,
   },
-  icon: { fontSize: 80, marginBottom: 32 },
-  title: {
-    fontSize: 28, fontWeight: '900', color: COLORS.white,
-    textAlign: 'center', marginBottom: 16, lineHeight: 36,
+  slide: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl },
+  slideInner: { width: '100%', maxWidth: 440, alignItems: 'center' },
+  art: { width: 220, height: 220, alignItems: 'center', justifyContent: 'center', marginBottom: space.xxl },
+  ring: { position: 'absolute', borderRadius: 999, borderWidth: 1 },
+  ringOuter: { width: 220, height: 220, borderColor: 'rgba(212,160,23,0.14)', backgroundColor: 'rgba(212,160,23,0.04)' },
+  ringInner: { width: 156, height: 156, borderColor: 'rgba(212,160,23,0.28)', backgroundColor: 'rgba(212,160,23,0.07)' },
+  artCore: {
+    width: 96, height: 96, borderRadius: 32, backgroundColor: colors.gold,
+    alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-6deg' }],
   },
-  subtitle: {
-    fontSize: 16, color: 'rgba(255,255,255,0.75)',
-    textAlign: 'center', lineHeight: 26,
-  },
-  dotsRow: {
-    flexDirection: 'row', justifyContent: 'center',
-    gap: 8, paddingVertical: 24,
-  },
-  dot: {
-    width: 8, height: 8, borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-  },
-  dotActive: {
-    backgroundColor: COLORS.primary, width: 24,
-  },
-  btnRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', paddingHorizontal: 32, paddingBottom: 48,
-  },
-  skipText: { color: 'rgba(255,255,255,0.6)', fontSize: 15 },
-  nextBtn: {
-    backgroundColor: COLORS.primary, borderRadius: 14,
-    paddingVertical: 14, paddingHorizontal: 32,
-  },
-  nextBtnText: { color: COLORS.white, fontWeight: '800', fontSize: 15 },
+  title: { marginTop: space.sm },
+  subtitle: { marginTop: space.md, maxWidth: 380 },
+  bottom: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: space.xl, gap: space.xl },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  dot: { width: 8, height: 8, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.22)' },
+  dotActive: { width: 28, backgroundColor: colors.gold },
 });

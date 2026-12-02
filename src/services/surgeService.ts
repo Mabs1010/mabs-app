@@ -33,9 +33,9 @@ export const getSurgeMultiplier = (nearbyDrivers: number = 5): SurgeInfo => {
 
   multiplier = Math.min(multiplier, 2.0); // Cap at 2x
 
-  if (multiplier >= 1.8) return { multiplier, label: '🔥 Very High Demand', reason: reasons.join(', '), color: '#F44336' };
-  if (multiplier >= 1.4) return { multiplier, label: '⚡ High Demand', reason: reasons.join(', '), color: '#FF9800' };
-  if (multiplier >= 1.1) return { multiplier, label: '📈 Slightly Busy', reason: reasons.join(', '), color: '#FFC107' };
+  if (multiplier >= 1.8) return { multiplier, label: 'Very high demand', reason: reasons.join(', '), color: '#F44336' };
+  if (multiplier >= 1.4) return { multiplier, label: 'High demand', reason: reasons.join(', '), color: '#FF9800' };
+  if (multiplier >= 1.1) return { multiplier, label: 'Slightly busy', reason: reasons.join(', '), color: '#FFC107' };
   return { multiplier: 1.0, label: 'Normal Pricing', reason: '', color: '#4CAF50' };
 };
 

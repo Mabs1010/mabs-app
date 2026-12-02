@@ -1,12 +1,21 @@
 import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  TextInput, ScrollView, Alert, ActivityIndicator,
-} from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { COLORS, VEHICLE_TYPES, ID_TYPES } from '../../utils/constants';
+import { VEHICLE_TYPES, ID_TYPES } from '../../utils/constants';
+import {
+  Alert, AppBar, Button, Card, Chip, colors, GhanaFlag, Icon, IconName, IconTile, radius, Row, Screen, Segmented,
+  space, TextField, Txt,
+} from '../../ui';
+import { normalizeGhanaPhone } from '../../utils/phone';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 
-const STEPS = ['Personal Info', 'Vehicle Info', 'Documents'];
+const STEPS = ['About you', 'Your vehicle', 'Documents'];
+
+const DOCS: { field: 'idPhoto' | 'licensePhoto' | 'vehiclePhoto'; label: string; icon: IconName }[] = [
+  { field: 'idPhoto', label: "Ghana Card or Voter's ID", icon: 'id-card' },
+  { field: 'licensePhoto', label: "Driver's licence", icon: 'clipboard' },
+  { field: 'vehiclePhoto', label: 'Photo of your vehicle', icon: 'car' },
+];
 
 export default function DriverRegisterScreen({ navigation }: any) {
   const [step, setStep] = useState(0);
@@ -26,197 +35,145 @@ export default function DriverRegisterScreen({ navigation }: any) {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return;
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'], // MediaTypeOptions is deprecated in recent Expo SDKs
       quality: 0.7,
     });
-    if (!result.canceled) update(field, result.assets[0].uri);
+    if (!result.canceled && result.assets[0]) update(field, result.assets[0].uri);
   };
 
+  // Every field marked * is now actually required (before, only name/phone and
+  // make/plate were checked, so incomplete applications could be "submitted").
   const handleNext = () => {
-    if (step === 0 && (!form.name || !form.phone)) {
-      Alert.alert('Required', 'Please fill in your name and phone number.');
-      return;
+    if (step === 0) {
+      if (!form.name.trim() || !form.idNumber.trim() || !form.licenseNumber.trim()) {
+        Alert.alert('Required', 'Please fill in your name, ID number and driver\'s license number.');
+        return;
+      }
+      if (!normalizeGhanaPhone(form.phone)) {
+        Alert.alert('Invalid Number', 'Enter a valid Ghana phone number, e.g. 024 123 4567');
+        return;
+      }
     }
-    if (step === 1 && (!form.vehicleMake || !form.plateNumber)) {
-      Alert.alert('Required', 'Please fill in vehicle make and plate number.');
+    if (step === 1) {
+      if (!form.vehicleMake.trim() || !form.vehicleModel.trim() || !form.vehicleColor.trim() || !form.plateNumber.trim()) {
+        Alert.alert('Required', 'Please fill in vehicle make, model, colour and plate number.');
+        return;
+      }
+      const year = parseInt(form.vehicleYear, 10);
+      if (!year || year < 1990 || year > new Date().getFullYear() + 1) {
+        Alert.alert('Invalid year', 'Please enter a valid vehicle year, e.g. 2018.');
+        return;
+      }
+    }
+    if (step === 2 && (!form.idPhoto || !form.licensePhoto || !form.vehiclePhoto)) {
+      Alert.alert('Documents required', 'Please upload all three documents.');
       return;
     }
     if (step < 2) setStep(step + 1);
     else handleSubmit();
   };
 
+  // TODO(upgrade): send to /auth/driver/register (after OTP) with a multipart
+  // upload of the documents. Until then, release builds must not pretend the
+  // application was received.
   const handleSubmit = async () => {
+    if (!DEMO_FALLBACKS) {
+      Alert.alert(
+        'Coming soon',
+        'In-app driver sign-up is not live yet. Please contact MABS support to register as a driver.',
+      );
+      return;
+    }
     setLoading(true);
     await new Promise((r) => setTimeout(r, 1500));
     setLoading(false);
     Alert.alert(
-      '🎉 Application Submitted!',
+      'Application submitted (demo)',
       'Your driver application is under review. We\'ll notify you within 24 hours.',
       [{ text: 'OK', onPress: () => navigation.navigate('Welcome') }]
     );
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => step > 0 ? setStep(step - 1) : navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Become a Driver</Text>
-        <View style={{ width: 32 }} />
+    <Screen
+      width="narrow"
+      header={<AppBar title="Drive with MABS" subtitle={`Step ${step + 1} of 3 · ${STEPS[step]}`} onBack={() => (step > 0 ? setStep(step - 1) : navigation.goBack())} />}
+      footer={<Button title={step === 2 ? 'Submit application' : 'Continue'} iconRight={step === 2 ? undefined : 'forward'} onPress={handleNext} loading={loading} />}>
+      <View style={styles.progress}>
+        {STEPS.map((label, i) => <View key={label} style={[styles.seg, i <= step && { backgroundColor: colors.gold }]} />)}
       </View>
 
-      {/* Step indicator */}
-      <View style={styles.stepsRow}>
-        {STEPS.map((s, i) => (
-          <View key={s} style={styles.stepItem}>
-            <View style={[styles.stepCircle, i <= step && styles.stepCircleActive]}>
-              <Text style={[styles.stepNum, i <= step && styles.stepNumActive]}>
-                {i < step ? '✓' : i + 1}
-              </Text>
-            </View>
-            <Text style={[styles.stepLabel, i === step && styles.stepLabelActive]}>{s}</Text>
-          </View>
-        ))}
-      </View>
-
-      {/* Step 0 — Personal Info */}
       {step === 0 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Personal Information</Text>
-          <Text style={styles.label}>Full Name *</Text>
-          <TextInput style={styles.input} placeholder="e.g. Kofi Asante" value={form.name} onChangeText={(v) => update('name', v)} />
-          <Text style={styles.label}>Phone Number *</Text>
-          <View style={styles.phoneRow}>
-            <View style={styles.prefix}><Text style={styles.prefixText}>🇬🇭 +233</Text></View>
-            <TextInput style={styles.phoneInput} placeholder="XX XXX XXXX" keyboardType="phone-pad" value={form.phone} onChangeText={(v) => update('phone', v)} />
+        <View style={styles.form}>
+          <TextField label="Full name" placeholder="e.g. Kofi Asante" value={form.name} onChangeText={(v) => update('name', v)} />
+          <TextField label="Phone number" placeholder="24 123 4567" keyboardType="phone-pad" value={form.phone} onChangeText={(v) => update('phone', v)}
+            prefix={<Row gap={6}><GhanaFlag width={20} /><Txt variant="bodyStrong">+233</Txt></Row>} />
+          <TextField label="Email (optional)" placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={(v) => update('email', v)} />
+          <View style={{ gap: 6 }}>
+            <Txt variant="smallStrong" color={colors.inkSoft}>ID type</Txt>
+            <Segmented options={ID_TYPES.map((i) => ({ value: i.value, label: i.label }))} value={form.idType} onChange={(v) => update('idType', v)} />
           </View>
-          <Text style={styles.label}>Email</Text>
-          <TextInput style={styles.input} placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={(v) => update('email', v)} />
-          <Text style={styles.label}>ID Type *</Text>
-          <View style={styles.idTypeRow}>
-            {ID_TYPES.map((id) => (
-              <TouchableOpacity key={id.value} style={[styles.idTypeBtn, form.idType === id.value && styles.idTypeBtnActive]} onPress={() => update('idType', id.value)}>
-                <Text style={[styles.idTypeBtnText, form.idType === id.value && styles.idTypeBtnTextActive]}>{id.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.label}>ID Number *</Text>
-          <TextInput style={styles.input} placeholder={form.idType === 'ghana_card' ? 'GHA-XXXXXXXXX-X' : 'Voter ID Number'} autoCapitalize="characters" value={form.idNumber} onChangeText={(v) => update('idNumber', v)} />
-          <Text style={styles.label}>Driver's License Number *</Text>
-          <TextInput style={styles.input} placeholder="License number" autoCapitalize="characters" value={form.licenseNumber} onChangeText={(v) => update('licenseNumber', v)} />
+          <TextField label="ID number" placeholder={form.idType === 'ghana_card' ? 'GHA-XXXXXXXXX-X' : 'Voter ID number'} autoCapitalize="characters" value={form.idNumber} onChangeText={(v) => update('idNumber', v)} />
+          <TextField label="Driver's licence number" placeholder="Licence number" autoCapitalize="characters" value={form.licenseNumber} onChangeText={(v) => update('licenseNumber', v)} />
         </View>
       )}
 
-      {/* Step 1 — Vehicle Info */}
       {step === 1 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Vehicle Information</Text>
-          <Text style={styles.label}>Vehicle Type *</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-            {VEHICLE_TYPES.map((v) => (
-              <TouchableOpacity key={v.id} style={[styles.vehicleChip, form.vehicleType === v.id && styles.vehicleChipActive]} onPress={() => update('vehicleType', v.id)}>
-                <Text style={styles.vehicleChipIcon}>{v.icon}</Text>
-                <Text style={[styles.vehicleChipText, form.vehicleType === v.id && styles.vehicleChipTextActive]}>{v.name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-          <Text style={styles.label}>Make (Brand) *</Text>
-          <TextInput style={styles.input} placeholder="e.g. Toyota" value={form.vehicleMake} onChangeText={(v) => update('vehicleMake', v)} />
-          <Text style={styles.label}>Model *</Text>
-          <TextInput style={styles.input} placeholder="e.g. Corolla" value={form.vehicleModel} onChangeText={(v) => update('vehicleModel', v)} />
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Year *</Text>
-              <TextInput style={styles.input} placeholder="e.g. 2021" keyboardType="numeric" value={form.vehicleYear} onChangeText={(v) => update('vehicleYear', v)} />
-            </View>
-            <View style={{ width: 12 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Color *</Text>
-              <TextInput style={styles.input} placeholder="e.g. White" value={form.vehicleColor} onChangeText={(v) => update('vehicleColor', v)} />
+        <View style={styles.form}>
+          <View style={{ gap: 6 }}>
+            <Txt variant="smallStrong" color={colors.inkSoft}>Vehicle type</Txt>
+            <View style={styles.chips}>
+              {VEHICLE_TYPES.map((v) => (
+                <Chip key={v.id} icon={v.icon} label={v.name} selected={form.vehicleType === v.id} onPress={() => update('vehicleType', v.id)} />
+              ))}
             </View>
           </View>
-          <Text style={styles.label}>Plate Number *</Text>
-          <TextInput style={styles.input} placeholder="e.g. GR-1234-21" autoCapitalize="characters" value={form.plateNumber} onChangeText={(v) => update('plateNumber', v)} />
+          <Row gap={space.sm} align="flex-start">
+            <TextField label="Make" placeholder="Toyota" value={form.vehicleMake} onChangeText={(v) => update('vehicleMake', v)} style={{ flex: 1 }} />
+            <TextField label="Model" placeholder="Corolla" value={form.vehicleModel} onChangeText={(v) => update('vehicleModel', v)} style={{ flex: 1 }} />
+          </Row>
+          <Row gap={space.sm} align="flex-start">
+            <TextField label="Year" placeholder="2021" keyboardType="numeric" maxLength={4} value={form.vehicleYear} onChangeText={(v) => update('vehicleYear', v)} style={{ flex: 1 }} />
+            <TextField label="Colour" placeholder="White" value={form.vehicleColor} onChangeText={(v) => update('vehicleColor', v)} style={{ flex: 1 }} />
+          </Row>
+          <TextField label="Plate number" placeholder="GR-1234-21" autoCapitalize="characters" value={form.plateNumber} onChangeText={(v) => update('plateNumber', v)} />
         </View>
       )}
 
-      {/* Step 2 — Documents */}
       {step === 2 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Upload Documents</Text>
-          <Text style={styles.docNote}>All documents are securely stored and only used for verification.</Text>
-          {[
-            { field: 'idPhoto', label: 'Ghana Card / Voter\'s ID Photo', icon: '🪪' },
-            { field: 'licensePhoto', label: 'Driver\'s License Photo', icon: '📋' },
-            { field: 'vehiclePhoto', label: 'Vehicle Photo', icon: '🚗' },
-          ].map((doc) => (
-            <TouchableOpacity key={doc.field} style={[styles.uploadBtn, (form as any)[doc.field] && styles.uploadBtnDone]} onPress={() => pickImage(doc.field)}>
-              <Text style={styles.uploadIcon}>{(form as any)[doc.field] ? '✅' : doc.icon}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.uploadLabel}>{doc.label}</Text>
-                <Text style={styles.uploadSub}>{(form as any)[doc.field] ? 'Photo uploaded' : 'Tap to upload'}</Text>
-              </View>
-              <Text style={styles.uploadArrow}>›</Text>
-            </TouchableOpacity>
-          ))}
+        <View style={styles.form}>
+          <Card variant="tinted" style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', padding: space.md }}>
+            <Icon name="lock" size={18} color={colors.goldText} />
+            <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>Documents are stored securely and used only to verify you.</Txt>
+          </Card>
+          {DOCS.map((d) => {
+            const done = !!form[d.field];
+            return (
+              <Pressable key={d.field} onPress={() => pickImage(d.field)}
+                style={({ hovered }: any) => [styles.upload, done && styles.uploadDone, !done && hovered && { borderColor: colors.borderStrong }]}>
+                <IconTile icon={done ? 'check' : d.icon} tone={done ? 'success' : 'neutral'} />
+                <View style={{ flex: 1 }}>
+                  <Txt variant="bodyStrong">{d.label}</Txt>
+                  <Txt variant="caption">{done ? 'Uploaded · tap to replace' : 'Tap to upload a photo'}</Txt>
+                </View>
+                <Icon name={done ? 'edit' : 'upload'} size={18} color={colors.muted} />
+              </Pressable>
+            );
+          })}
         </View>
       )}
-
-      <TouchableOpacity style={[styles.nextBtn, loading && styles.nextBtnDisabled]} onPress={handleNext} disabled={loading}>
-        {loading ? <ActivityIndicator color={COLORS.white} /> : (
-          <Text style={styles.nextBtnText}>{step === 2 ? 'Submit Application' : 'Continue'}</Text>
-        )}
-      </TouchableOpacity>
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  progress: { flexDirection: 'row', gap: 6, marginBottom: space.xl },
+  seg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
+  form: { gap: space.lg },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  upload: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, paddingRight: space.md,
+    borderRadius: radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong, backgroundColor: colors.surface,
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  stepsRow: { flexDirection: 'row', justifyContent: 'center', padding: 20, gap: 8 },
-  stepItem: { alignItems: 'center', flex: 1 },
-  stepCircle: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.lightGray, justifyContent: 'center', alignItems: 'center', marginBottom: 4 },
-  stepCircleActive: { backgroundColor: COLORS.primary },
-  stepNum: { fontSize: 13, fontWeight: '700', color: COLORS.textLight },
-  stepNumActive: { color: COLORS.white },
-  stepLabel: { fontSize: 10, color: COLORS.textLight, textAlign: 'center' },
-  stepLabelActive: { color: COLORS.primary, fontWeight: '700' },
-  card: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, marginHorizontal: 16, marginBottom: 16, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2 },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  label: { fontSize: 12, fontWeight: '600', color: COLORS.text, marginBottom: 6, marginTop: 12 },
-  input: { borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10, paddingHorizontal: 12, height: 48, fontSize: 14, color: COLORS.text },
-  phoneRow: { flexDirection: 'row', borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10, overflow: 'hidden' },
-  prefix: { backgroundColor: COLORS.lightGray, paddingHorizontal: 12, justifyContent: 'center' },
-  prefixText: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
-  phoneInput: { flex: 1, paddingHorizontal: 12, fontSize: 14, color: COLORS.text, height: 48 },
-  idTypeRow: { flexDirection: 'row', gap: 10 },
-  idTypeBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1.5, borderColor: COLORS.lightGray, alignItems: 'center' },
-  idTypeBtnActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  idTypeBtnText: { fontSize: 13, color: COLORS.textLight, fontWeight: '600' },
-  idTypeBtnTextActive: { color: COLORS.primary },
-  row: { flexDirection: 'row' },
-  vehicleChip: { borderRadius: 10, borderWidth: 1.5, borderColor: COLORS.lightGray, padding: 10, alignItems: 'center', marginRight: 8, minWidth: 80 },
-  vehicleChipActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  vehicleChipIcon: { fontSize: 24, marginBottom: 4 },
-  vehicleChipText: { fontSize: 10, color: COLORS.textLight, fontWeight: '600', textAlign: 'center' },
-  vehicleChipTextActive: { color: COLORS.primary },
-  docNote: { fontSize: 12, color: COLORS.textLight, marginBottom: 14, lineHeight: 18 },
-  uploadBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12, padding: 14, marginBottom: 10 },
-  uploadBtnDone: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  uploadIcon: { fontSize: 24 },
-  uploadLabel: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  uploadSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  uploadArrow: { fontSize: 20, color: COLORS.textLight },
-  nextBtn: { backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginHorizontal: 16 },
-  nextBtnDisabled: { opacity: 0.6 },
-  nextBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
+  uploadDone: { borderStyle: 'solid', borderColor: colors.success, backgroundColor: colors.successSoft },
 });

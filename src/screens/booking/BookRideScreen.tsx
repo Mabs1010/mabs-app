@@ -1,74 +1,120 @@
 import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  TextInput, FlatList, ActivityIndicator, Alert, Platform,
-} from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeMapView as MapView, SafeMarker as Marker, SafePolyline as Polyline, PROVIDER_GOOGLE } from '../../components/MapViewWrapper';
-import { COLORS, VEHICLE_TYPES } from '../../utils/constants';
+import { VEHICLE_TYPES } from '../../utils/constants';
+import {
+  Alert, Badge, Button, colors, fonts, Icon, IconButton, IconTile, KeyValue, ListGroup, ListItem, radius,
+  Row, SectionHeader, shadow, space, TextField, Txt, useResponsive,
+} from '../../ui';
 import { useRideStore } from '../../store/rideStore';
-import { getEstimate, requestRide } from '../../services/api';
+import { getEstimate, requestRide, validatePromo } from '../../services/api';
+import { haversineKm, estimateFare, estimateMinutes } from '../../utils/pricing';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 
-const VALID_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15 };
+// Offline/demo promo list — only used when the backend can't be reached in dev.
+const DEMO_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15 };
 const MAP_PROVIDER = Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined;
 
+// Real coordinates (previously each pick got random coordinates, so the
+// distance and price changed every time the same place was chosen).
+// TODO(upgrade): replace with Google Places autocomplete.
 const MOCK_SUGGESTIONS = [
-  { id: '1', name: 'Accra Mall', address: 'Spintex Road, Accra' },
-  { id: '2', name: 'Kotoka International Airport', address: 'Airport City, Accra' },
-  { id: '3', name: 'University of Ghana', address: 'Legon, Accra' },
-  { id: '4', name: 'Kumasi Central Market', address: 'Kumasi, Ashanti' },
-  { id: '5', name: 'Cape Coast Castle', address: 'Cape Coast, Central Region' },
+  { id: '1', name: 'Accra Mall', address: 'Spintex Road, Accra', latitude: 5.6219, longitude: -0.1734 },
+  { id: '2', name: 'Kotoka International Airport', address: 'Airport City, Accra', latitude: 5.6052, longitude: -0.1668 },
+  { id: '3', name: 'University of Ghana', address: 'Legon, Accra', latitude: 5.6508, longitude: -0.1870 },
+  { id: '4', name: 'Kumasi Central Market', address: 'Kumasi, Ashanti', latitude: 6.6950, longitude: -1.6250 },
+  { id: '5', name: 'Cape Coast Castle', address: 'Cape Coast, Central Region', latitude: 5.1036, longitude: -1.2416 },
 ];
 
-export default function BookRideScreen({ navigation }: any) {
-  const [destQuery, setDestQuery] = useState('');
+export default function BookRideScreen({ navigation, route }: any) {
+  // From MultiStop: extra stops + their surcharge (previously ignored).
+  // From RideHistory "Rebook": the previous destination text.
+  const multiStops: { id: string; address: string }[] = route?.params?.multiStops ?? [];
+  const extraCharge: number = route?.params?.extraCharge ?? 0;
+  const intermediateStops = multiStops.filter((s) => s.address.trim()).slice(0, -1);
+
+  const [destQuery, setDestQuery] = useState<string>(route?.params?.rebook?.to ?? '');
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'search' | 'confirm'>('search');
   const [promoCode, setPromoCode] = useState('');
   const [promoDiscount, setPromoDiscount] = useState(0);
   const [promoApplied, setPromoApplied] = useState(false);
   const [surgeMultiplier] = useState(1.0); // 1.0 = normal, 1.5 = surge
+  const [promoError, setPromoError] = useState('');
+  const insets = useSafeAreaInsets();
+  const { isDesktop, height } = useResponsive();
 
   const {
     pickup, destination, setDestination,
     selectedVehicleType, setVehicleType,
-    estimatedPrice, estimatedTime, setEstimates,
+    estimatedPrice, estimatedTime, setEstimates, setRideId,
   } = useRideStore();
 
-  const applyPromo = () => {
-    const discount = VALID_PROMOS[promoCode.toUpperCase()];
-    if (discount) {
-      setPromoDiscount(discount);
+  const tripKm = pickup && destination ? haversineKm(pickup, destination) : 0;
+
+  const applyPromo = async () => {
+    const code = promoCode.trim().toUpperCase();
+    if (!code) return;
+    try {
+      const res = await validatePromo(code);
+      setPromoDiscount(res.data.discount ?? 0);
       setPromoApplied(true);
-      Alert.alert('Promo Applied!', `GH₵${discount} discount added.`);
-    } else {
-      Alert.alert('Invalid Code', 'This promo code is not valid.');
+      setPromoError('');
+    } catch (err: any) {
+      const demoDiscount = !err?.response && DEMO_FALLBACKS ? DEMO_PROMOS[code] : undefined;
+      if (demoDiscount) {
+        setPromoDiscount(demoDiscount);
+        setPromoApplied(true);
+        setPromoError('');
+      } else {
+        setPromoError(err?.response?.data?.error ?? 'This promo code is not valid.');
+      }
     }
   };
 
-  const finalPrice = Math.max(0, estimatedPrice * surgeMultiplier - promoDiscount);
+  const finalPrice = Math.max(0, estimatedPrice * surgeMultiplier + extraCharge - promoDiscount);
 
-  const selectDestination = async (place: { name: string; address: string }) => {
-    if (!pickup) {
+  const refreshEstimate = async (
+    dest: { latitude: number; longitude: number },
+    vehicleType: string,
+  ) => {
+    const from = useRideStore.getState().pickup; // may have just been set by the dev fallback
+    if (!from) return;
+    const km = haversineKm(from, dest);
+    try {
+      const res = await getEstimate(from.latitude, from.longitude, dest.latitude, dest.longitude, vehicleType);
+      setEstimates(res.data.price ?? estimateFare(vehicleType, km), res.data.minutes ?? estimateMinutes(km));
+    } catch {
+      // Deterministic distance-based estimate (was Math.random()).
+      setEstimates(estimateFare(vehicleType, km), estimateMinutes(km));
+    }
+  };
+
+  const selectDestination = async (place: typeof MOCK_SUGGESTIONS[number]) => {
+    let from = pickup;
+    if (!from && DEMO_FALLBACKS) {
+      // Dev/web preview without location access: start from central Accra.
+      from = { latitude: 5.6037, longitude: -0.187, address: 'Osu, Accra (demo location)' };
+      useRideStore.getState().setPickup(from);
+    }
+    if (!from) {
       Alert.alert('Location needed', 'We need your location first. Please enable location access.');
       return;
     }
-    const mockCoords = { latitude: 5.6200 + Math.random() * 0.05, longitude: -0.1870 + Math.random() * 0.05 };
-    const dest = { ...mockCoords, address: `${place.name}, ${place.address}` };
+    const dest = { latitude: place.latitude, longitude: place.longitude, address: `${place.name}, ${place.address}` };
     setDestination(dest);
     setDestQuery(place.name);
     setLoading(true);
-    try {
-      const res = await getEstimate(pickup.latitude, pickup.longitude, dest.latitude, dest.longitude, selectedVehicleType);
-      setEstimates(res.data.price ?? 0, res.data.minutes ?? 0);
-    } catch {
-      // Use distance-based estimate as fallback
-      const fallbackPrice = Math.floor(Math.random() * 30) + 10;
-      const fallbackTime = Math.floor(Math.random() * 10) + 3;
-      setEstimates(fallbackPrice, fallbackTime);
-    } finally {
-      setLoading(false);
-      setStep('confirm');
-    }
+    await refreshEstimate(dest, selectedVehicleType);
+    setLoading(false);
+    setStep('confirm');
+  };
+
+  const selectVehicle = (vehicleId: string) => {
+    setVehicleType(vehicleId);
+    // Price/ETA were not recalculated when switching vehicle type.
+    if (destination) refreshEstimate(destination, vehicleId);
   };
 
   const handleRequestRide = async () => {
@@ -78,210 +124,250 @@ export default function BookRideScreen({ navigation }: any) {
     }
     setLoading(true);
     try {
-      await requestRide({
+      const res = await requestRide({
         pickupLat: pickup.latitude, pickupLng: pickup.longitude, pickupAddress: pickup.address,
         destLat: destination.latitude, destLng: destination.longitude, destAddress: destination.address,
         vehicleType: selectedVehicleType,
+        stops: intermediateStops.map((s) => ({ address: s.address.trim() })),
+        ...(promoApplied ? { promoCode: promoCode.trim().toUpperCase() } : {}),
       });
-    } catch {
-      // Backend not connected yet — proceed to tracking with mock
+      setRideId(res.data?.ride?.id ?? null); // was never stored, so cancel/rate couldn't reach the backend
+      navigation.navigate('RideTracking');
+    } catch (err: any) {
+      if (!err?.response && DEMO_FALLBACKS) {
+        // Dev only: backend not reachable — continue with the simulated ride.
+        setRideId(null);
+        navigation.navigate('RideTracking');
+      } else {
+        // Previously a failed request still showed a (fake) driver on the way.
+        Alert.alert('Could not request ride', err?.response?.data?.error ?? 'Check your connection and try again.');
+      }
     } finally {
       setLoading(false);
-      navigation.navigate('RideTracking');
     }
   };
 
-  return (
-    <View style={styles.container}>
-      {/* Map preview */}
-      {pickup && (
-        <MapView
-          provider={MAP_PROVIDER}
-          style={styles.map}
-          initialRegion={{ ...pickup, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
-          <Marker coordinate={pickup} pinColor={COLORS.primary} title="Pickup" />
-          {destination && (
-            <>
-              <Marker coordinate={destination} pinColor={COLORS.secondary} title="Destination" />
-              <Polyline
-                coordinates={[pickup, destination]}
-                strokeColor={COLORS.primary}
-                strokeWidth={3}
-                lineDashPattern={[8, 4]}
-              />
-            </>
-          )}
-        </MapView>
-      )}
+  const suggestions = MOCK_SUGGESTIONS.filter((p) =>
+    !destQuery || p.name.toLowerCase().includes(destQuery.toLowerCase()) || p.address.toLowerCase().includes(destQuery.toLowerCase()));
+  const chosen = VEHICLE_TYPES.find((v) => v.id === selectedVehicleType) ?? VEHICLE_TYPES[0];
 
-      <View style={styles.sheet}>
-        <View style={styles.handle} />
+  const map = (
+    <MapView
+      provider={MAP_PROVIDER}
+      style={StyleSheet.absoluteFill}
+      region={{ ...(destination && pickup
+        ? { latitude: (pickup.latitude + destination.latitude) / 2, longitude: (pickup.longitude + destination.longitude) / 2 }
+        : pickup ?? { latitude: 5.6037, longitude: -0.187 }),
+        latitudeDelta: Math.max(0.03, tripKm / 60), longitudeDelta: Math.max(0.03, tripKm / 60) }}
+      showsUserLocation={!pickup}>
+      {pickup && destination ? (
+        <Polyline coordinates={[pickup, destination]} strokeColor={colors.espresso} strokeWidth={4} />
+      ) : null}
+      {pickup ? (
+        <Marker coordinate={pickup} title="Pickup">
+          <View style={styles.pinPickup}><View style={styles.pinPickupCore} /></View>
+        </Marker>
+      ) : null}
+      {destination ? (
+        <Marker coordinate={destination} title="Destination">
+          <View style={styles.pinDest}><Icon name="flag" size={15} color={colors.gold} /></View>
+        </Marker>
+      ) : null}
+    </MapView>
+  );
 
-        {/* Route inputs */}
-        <View style={styles.routeBox}>
-          <View style={styles.routeRow}>
-            <View style={[styles.dot, { backgroundColor: COLORS.primary }]} />
-            <Text style={styles.routeText} numberOfLines={1}>{pickup?.address ?? 'Current Location'}</Text>
-          </View>
-          <View style={styles.routeDivider} />
-          <View style={styles.routeRow}>
-            <View style={[styles.dot, { backgroundColor: COLORS.secondary }]} />
-            <TextInput
-              style={styles.destInput}
-              placeholder="Where to?"
-              placeholderTextColor={COLORS.textLight}
-              value={destQuery}
-              onChangeText={(v) => { setDestQuery(v); setStep('search'); }}
-              autoFocus={step === 'search'}
-            />
-          </View>
+  const routeCard = (
+    <View style={styles.routeCard}>
+      <View style={styles.rail}>
+        <View style={styles.railStart} />
+        <View style={styles.railLine} />
+        <View style={styles.railEnd} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <View style={styles.routeRow}>
+          <Txt variant="caption">Pickup</Txt>
+          <Txt variant="bodyStrong" numberOfLines={1}>{pickup?.address ?? 'Current location'}</Txt>
         </View>
-
-        {/* Suggestions */}
-        {step === 'search' && (
-          <FlatList
-            data={MOCK_SUGGESTIONS.filter((s) =>
-              !destQuery || s.name.toLowerCase().includes(destQuery.toLowerCase())
-            )}
-            keyExtractor={(i) => i.id}
-            style={styles.suggestions}
-            renderItem={({ item }) => (
-              <TouchableOpacity style={styles.suggestion} onPress={() => selectDestination(item)}>
-                <Text style={styles.suggestionIcon}>📍</Text>
-                <View>
-                  <Text style={styles.suggestionName}>{item.name}</Text>
-                  <Text style={styles.suggestionAddr}>{item.address}</Text>
-                </View>
-              </TouchableOpacity>
-            )}
+        <View style={styles.routeDivider} />
+        <View style={styles.routeRow}>
+          <Txt variant="caption">Destination</Txt>
+          <TextInput
+            style={styles.destInput}
+            placeholder="Search a place"
+            placeholderTextColor={colors.placeholder}
+            value={destQuery}
+            onChangeText={(v) => { setDestQuery(v); setStep('search'); }}
+            autoFocus={step === 'search'}
           />
-        )}
+        </View>
+      </View>
+      <IconButton icon="plus" variant="soft" size={36} onPress={() => navigation.navigate('MultiStop')} accessibilityLabel="Add a stop" />
+    </View>
+  );
 
-        {/* Confirm step */}
-        {step === 'confirm' && destination && (
-          <View>
-            <View style={styles.vehicleRow}>
-              {VEHICLE_TYPES.map((v) => (
-                <TouchableOpacity
-                  key={v.id}
-                  style={[styles.vehicleCard, selectedVehicleType === v.id && styles.vehicleCardActive]}
-                  onPress={() => setVehicleType(v.id)}>
-                  <Text style={styles.vehicleIcon}>🚗</Text>
-                  <Text style={[styles.vehicleName, selectedVehicleType === v.id && styles.vehicleNameActive]}>{v.name}</Text>
-                  <Text style={[styles.vehiclePrice, selectedVehicleType === v.id && styles.vehiclePriceActive]}>
-                    GH₵{estimatedPrice || v.basePrice}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+  const searchStep = loading ? (
+    <Row gap={space.sm} style={{ justifyContent: 'center', paddingVertical: space.xxl }}>
+      <ActivityIndicator color={colors.gold} />
+      <Txt variant="smallStrong" color={colors.inkSoft}>Getting prices…</Txt>
+    </Row>
+  ) : (
+    <>
+      <SectionHeader title={destQuery ? 'Results' : 'Popular places'} />
+      {suggestions.length ? (
+        <ListGroup>
+          {suggestions.map((item) => (
+            <ListItem key={item.id} icon="pin" title={item.name} subtitle={item.address} onPress={() => selectDestination(item)} chevron={false} />
+          ))}
+        </ListGroup>
+      ) : (
+        <Txt variant="small" style={{ paddingVertical: space.lg }} align="center">No places match "{destQuery}".</Txt>
+      )}
+    </>
+  );
 
-            <View style={styles.estimateRow}>
-              <Text style={styles.estimateText}>⏱ {estimatedTime} min away</Text>
-              <View>
-                {surgeMultiplier > 1 && <Text style={styles.surgeText}>🔥 Surge x{surgeMultiplier}</Text>}
-                <Text style={styles.estimateText}>💰 GH₵{finalPrice.toFixed(0)}</Text>
+  const confirmStep = destination ? (
+    <>
+      <SectionHeader title="Choose a ride" />
+      <View style={{ gap: space.xs }}>
+        {VEHICLE_TYPES.map((v) => {
+          const active = selectedVehicleType === v.id;
+          const price = active && estimatedPrice ? estimatedPrice : estimateFare(v.id, tripKm);
+          return (
+            <Pressable
+              key={v.id}
+              onPress={() => selectVehicle(v.id)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              style={({ hovered }: any) => [styles.vehicle, active && styles.vehicleActive, !active && hovered && { borderColor: colors.borderStrong }]}>
+              <IconTile icon={v.icon} tone={active ? 'dark' : 'neutral'} size={46} />
+              <View style={{ flex: 1 }}>
+                <Row gap={6}>
+                  <Txt variant="bodyStrong">{v.name}</Txt>
+                  <Row gap={2}><Icon name="user" size={12} color={colors.muted} /><Txt variant="caption">{v.seats}</Txt></Row>
+                </Row>
+                <Txt variant="small" numberOfLines={1}>{v.description}</Txt>
               </View>
-            </View>
-
-            {/* Promo code */}
-            {!promoApplied ? (
-              <View style={styles.promoRow}>
-                <TextInput
-                  style={styles.promoInput}
-                  placeholder="Promo code"
-                  value={promoCode}
-                  onChangeText={setPromoCode}
-                  autoCapitalize="characters"
-                />
-                <TouchableOpacity style={styles.promoBtn} onPress={applyPromo}>
-                  <Text style={styles.promoBtnText}>Apply</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.promoApplied}>
-                <Text style={styles.promoAppliedText}>✅ Promo applied — GH₵{promoDiscount} off</Text>
-              </View>
-            )}
-
-            <TouchableOpacity style={styles.scheduleLink} onPress={() => navigation.navigate('ScheduleRide')}>
-              <Text style={styles.scheduleLinkText}>📅 Schedule for later instead</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.btn} onPress={handleRequestRide} disabled={loading}>
-              {loading ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.btnText}>Request MABS</Text>}
-            </TouchableOpacity>
-          </View>
-        )}
+              <Txt variant="h3">GH₵{price}</Txt>
+            </Pressable>
+          );
+        })}
       </View>
 
-      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-        <Text style={styles.backIcon}>←</Text>
-      </TouchableOpacity>
+      <SectionHeader title="Fare" />
+      <View style={styles.fareCard}>
+        <KeyValue label="Estimated trip time" value={`~${estimatedTime} min`} />
+        <KeyValue label="Distance" value={`${tripKm.toFixed(1)} km`} />
+        {intermediateStops.length > 0 ? (
+          <KeyValue label={`${intermediateStops.length} extra ${intermediateStops.length === 1 ? 'stop' : 'stops'}`} value={`+GH₵${extraCharge}`} />
+        ) : null}
+        {surgeMultiplier > 1 ? <KeyValue label="High demand" value={`×${surgeMultiplier}`} valueColor={colors.warning} /> : null}
+        {promoApplied ? <KeyValue label={`Promo ${promoCode.toUpperCase()}`} value={`−GH₵${promoDiscount}`} valueColor={colors.success} /> : null}
+        <View style={styles.fareDivider} />
+        <KeyValue label="Total" value={`GH₵${finalPrice.toFixed(0)}`} strong />
+      </View>
+
+      {!promoApplied ? (
+        <TextField
+          placeholder="Promo code"
+          value={promoCode}
+          onChangeText={(v) => { setPromoCode(v); setPromoError(''); }}
+          autoCapitalize="characters"
+          error={promoError}
+          style={{ marginTop: space.md }}
+          prefix={<Icon name="ticket" size={18} color={colors.muted} />}
+          right={<Button title="Apply" variant="dark" size="sm" full={false} onPress={applyPromo} disabled={!promoCode.trim()} />}
+        />
+      ) : (
+        <View style={{ marginTop: space.md }}><Badge label={`${promoCode.toUpperCase()} applied · GH₵${promoDiscount} off`} tone="success" icon="check" /></View>
+      )}
+    </>
+  ) : null;
+
+  const footer = step === 'confirm' && destination ? (
+    <View style={[styles.footer, { paddingBottom: space.sm + insets.bottom }]}>
+      <View style={styles.footerInner}>
+        <Button title={`Request ${chosen.name} · GH₵${finalPrice.toFixed(0)}`} onPress={handleRequestRide} loading={loading} />
+        <Button title="Schedule for later" variant="ghost" size="md" icon="calendar" onPress={() => navigation.navigate('ScheduleRide')} />
+      </View>
+    </View>
+  ) : null;
+
+  const panel = (
+    <ScrollView contentContainerStyle={styles.panelContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <Txt variant="h2" style={{ marginBottom: space.md }}>{step === 'confirm' ? 'Confirm your ride' : 'Where are you going?'}</Txt>
+      {routeCard}
+      {step === 'search' ? searchStep : confirmStep}
+    </ScrollView>
+  );
+
+  if (isDesktop) {
+    return (
+      <View style={[styles.desktop, { paddingTop: insets.top + space.lg }]}>
+        <View style={styles.desktopPanel}>
+          <Row style={{ marginBottom: space.md }}>
+            <IconButton icon="back" onPress={() => navigation.goBack()} accessibilityLabel="Go back" />
+          </Row>
+          <View style={{ flex: 1 }}>{panel}</View>
+          {footer}
+        </View>
+        <View style={styles.desktopMap}>{map}</View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <View style={{ height: Math.round(height * (step === 'confirm' ? 0.26 : 0.3)) }}>
+        {map}
+        <View style={[styles.mapBack, { top: insets.top + space.sm }]}>
+          <IconButton icon="back" onPress={() => navigation.goBack()} accessibilityLabel="Go back" />
+        </View>
+      </View>
+      <View style={styles.sheet}>
+        <View style={styles.handle} />
+        <View style={{ flex: 1 }}>{panel}</View>
+        {footer}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  map: { height: 260 },
+  container: { flex: 1, backgroundColor: colors.canvas },
+  mapBack: { position: 'absolute', left: space.md },
   sheet: {
-    flex: 1, backgroundColor: COLORS.white,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 20, marginTop: -20,
+    flex: 1, marginTop: -24, backgroundColor: colors.canvas, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+    paddingTop: space.sm, ...shadow.lg,
   },
-  handle: { width: 40, height: 4, backgroundColor: COLORS.lightGray, borderRadius: 2, alignSelf: 'center', marginBottom: 16 },
-  routeBox: {
-    backgroundColor: COLORS.background, borderRadius: 14,
-    padding: 14, marginBottom: 16, borderWidth: 1, borderColor: COLORS.lightGray,
+  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: colors.border, alignSelf: 'center', marginBottom: space.xs },
+  panelContent: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  routeCard: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: colors.surface, borderRadius: radius.lg,
+    borderWidth: 1, borderColor: colors.border, padding: space.md, ...shadow.sm,
   },
-  routeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  routeText: { flex: 1, fontSize: 14, color: COLORS.text, fontWeight: '500' },
-  routeDivider: { height: 1, backgroundColor: COLORS.lightGray, marginVertical: 8, marginLeft: 20 },
-  destInput: { flex: 1, fontSize: 14, color: COLORS.text, fontWeight: '500', padding: 0 },
-  suggestions: { maxHeight: 260 },
-  suggestion: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  rail: { alignItems: 'center', alignSelf: 'stretch', paddingVertical: 14 },
+  railStart: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.gold },
+  railLine: { flex: 1, width: 2, backgroundColor: colors.border, marginVertical: 4 },
+  railEnd: { width: 10, height: 10, borderRadius: 2, backgroundColor: colors.espresso },
+  routeRow: { gap: 2, paddingVertical: 2 },
+  routeDivider: { height: 1, backgroundColor: colors.border, marginVertical: space.xs },
+  destInput: {
+    fontFamily: fonts.semibold, fontSize: 15, color: colors.ink, padding: 0, height: 24,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },
-  suggestionIcon: { fontSize: 18 },
-  suggestionName: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  suggestionAddr: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  vehicleRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },
-  vehicleCard: {
-    flex: 1, borderRadius: 12, borderWidth: 1.5,
-    borderColor: COLORS.lightGray, padding: 10, alignItems: 'center',
+  vehicle: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, paddingRight: space.md,
+    borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface,
   },
-  vehicleCardActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  vehicleIcon: { fontSize: 24, marginBottom: 4 },
-  vehicleName: { fontSize: 11, fontWeight: '700', color: COLORS.textLight },
-  vehicleNameActive: { color: COLORS.primary },
-  vehiclePrice: { fontSize: 13, fontWeight: '800', color: COLORS.gray, marginTop: 2 },
-  vehiclePriceActive: { color: COLORS.secondary },
-  promoRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  promoInput: {
-    flex: 1, borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10,
-    paddingHorizontal: 12, height: 44, fontSize: 14, color: COLORS.text,
-  },
-  promoBtn: { backgroundColor: COLORS.primary, borderRadius: 10, paddingHorizontal: 16, justifyContent: 'center' },
-  promoBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
-  promoApplied: { backgroundColor: '#E8F5E9', borderRadius: 10, padding: 10, marginBottom: 12 },
-  promoAppliedText: { color: '#388E3C', fontWeight: '600', fontSize: 13 },
-  surgeText: { fontSize: 12, color: COLORS.error, fontWeight: '700', textAlign: 'right' },
-  scheduleLink: { alignItems: 'center', marginBottom: 12 },
-  scheduleLinkText: { color: COLORS.primary, fontWeight: '600', fontSize: 13 },
-  estimateRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    backgroundColor: '#FFF3CC', borderRadius: 10, padding: 12, marginBottom: 16,
-  },
-  estimateText: { fontSize: 14, fontWeight: '600', color: COLORS.primary },
-  btn: { backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
-  backBtn: {
-    position: 'absolute', top: 48, left: 16,
-    backgroundColor: COLORS.white, width: 40, height: 40,
-    borderRadius: 20, justifyContent: 'center', alignItems: 'center',
-    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 4,
-  },
-  backIcon: { fontSize: 20, color: COLORS.primary, fontWeight: '700' },
+  vehicleActive: { borderColor: colors.gold, backgroundColor: colors.goldSoft },
+  fareCard: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, paddingHorizontal: space.lg, paddingVertical: space.sm },
+  fareDivider: { height: 1, backgroundColor: colors.border, marginVertical: space.xs },
+  footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, paddingTop: space.sm, paddingHorizontal: space.lg },
+  footerInner: { width: '100%', maxWidth: 640, alignSelf: 'center', gap: 2 },
+  pinPickup: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', margin: 6, ...shadow.md },
+  pinPickupCore: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.gold },
+  pinDest: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.espresso, alignItems: 'center', justifyContent: 'center', margin: 2, ...shadow.md },
+  desktop: { flex: 1, flexDirection: 'row', backgroundColor: colors.canvas, paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xl },
+  desktopPanel: { width: 460 },
+  desktopMap: { flex: 1, borderRadius: radius.xl, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
 });

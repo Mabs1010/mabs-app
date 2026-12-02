@@ -3,14 +3,14 @@
     "name": "MABS",
     "slug": "mabs-app",
     "version": "1.0.0",
-    "sdkVersion": "54.0.0",
+    "sdkVersion": "57.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#3E1C00"
+      "backgroundColor": "#24140A"
     },
     "ios": {
       "supportsTablet": false,
@@ -23,7 +23,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#3E1C00"
+        "backgroundColor": "#D4A017"
       },
       "package": "com.mabsgh.app",
       "permissions": [
@@ -44,12 +44,25 @@
         {
           "locationAlwaysAndWhenInUsePermission": "MABS needs your location to find nearby drivers and track your ride."
         }
-      ]
+      ],
+      "expo-font"
     ],
     "extra": {
       "eas": {
         "projectId": "06a75d58-b1cb-4a41-882d-e6e5ff2f9595"
       }
+    },
+    "primaryColor": "#D4A017",
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "MABS · Rides across Ghana",
+      "shortName": "MABS",
+      "description": "Book city rides, intercity hire and group travel across Ghana with verified drivers, upfront fares and MoMo payments.",
+      "themeColor": "#24140A",
+      "backgroundColor": "#FAF7F2",
+      "lang": "en",
+      "bundler": "metro",
+      "output": "single"
     }
   }
 }
