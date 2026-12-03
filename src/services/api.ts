@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/authStore';
 import { DEV_TOKEN } from '../utils/devMode';
@@ -159,6 +160,39 @@ export const markNotificationsRead = (id?: string) => api.post('/notifications/r
 export const getLoyalty = () => api.get('/loyalty');
 export const redeemReward = (rewardId: string) => api.post('/loyalty/redeem', { rewardId });
 export const getReferrals = () => api.get('/referrals');
+
+// ── Uploads ─────────────────────────────────────────────────
+/** Builds multipart form data for a picked image (web needs a Blob, native a {uri,name,type}). */
+async function imageForm(uri: string, fields: Record<string, string> = {}) {
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v)); // text fields first, so the server sees them
+  const ext = (uri.split('?')[0].split('.').pop() || 'jpg').toLowerCase();
+  const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'heic' ? 'image/heic' : 'image/jpeg';
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(uri)).blob();
+    form.append('file', blob, `photo.${blob.type.split('/')[1] || 'jpg'}`);
+  } else {
+    form.append('file', { uri, name: `photo.${ext}`, type } as any);
+  }
+  return form;
+}
+
+const multipart = { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 };
+
+export const uploadDriverDocument = async (kind: 'id_document' | 'license' | 'vehicle_photo', uri: string) =>
+  api.post('/drivers/documents', await imageForm(uri, { kind }), multipart);
+
+export const getDriverDocuments = () => api.get('/drivers/documents');
+
+export const uploadProfilePhoto = async (uri: string) => api.post('/auth/photo', await imageForm(uri), multipart);
+
+// ── Admin ───────────────────────────────────────────────────
+export const adminStats = () => api.get('/admin/stats');
+export const adminDrivers = (status: 'pending' | 'approved' | 'rejected') => api.get('/admin/drivers', { params: { status } });
+export const adminApproveDriver = (id: string) => api.post(`/admin/drivers/${id}/approve`);
+export const adminRejectDriver = (id: string, reason: string) => api.post(`/admin/drivers/${id}/reject`, { reason });
+export const adminHireBookings = (status = 'pending') => api.get('/admin/hire-bookings', { params: { status } });
+export const adminSetHireStatus = (id: string, status: 'confirmed' | 'cancelled') => api.post(`/admin/hire-bookings/${id}/status`, { status });
 
 // ── Payments ────────────────────────────────────────────────
 export const topUpWallet = (amount: number, phone: string, provider: string) =>

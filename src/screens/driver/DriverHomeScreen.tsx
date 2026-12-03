@@ -4,7 +4,9 @@ import { useAuthStore } from '../../store/authStore';
 import { MOCK_RIDE_REQUESTS } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { useFocusEffect } from '@react-navigation/native';
-import { acceptRide, getAvailableRides, getDriverEarnings, getMe, setDriverOnline } from '../../services/api';
+import { acceptRide, getAvailableRides, getDriverEarnings, getMe, setDriverOnline, uploadDriverDocument } from '../../services/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PENDING_DOCS_KEY } from './DriverRegisterScreen';
 import { fromApiUser } from '../../store/authStore';
 import { joinRide, sendDriverLocation, tokenRole, useSocketEvent } from '../../services/socket';
 import { requestLocationPermission, warnLocationOnce, watchLocation } from '../../services/locationService';
@@ -112,6 +114,22 @@ export default function DriverHomeScreen({ navigation }: any) {
   const [today, setToday] = useState<{ earnings: number; trips: number } | null>(null);
   const status = user?.applicationStatus ?? 'approved';
   const approved = !live || status === 'approved';
+
+  // Photos picked on the application form are uploaded once the account exists.
+  useEffect(() => {
+    if (!live) return;
+    AsyncStorage.getItem(PENDING_DOCS_KEY).then(async (raw) => {
+      if (!raw) return;
+      const docs = JSON.parse(raw) as Record<string, string>;
+      const left: Record<string, string> = {};
+      for (const [kind, uri] of Object.entries(docs)) {
+        if (!uri) continue;
+        try { await uploadDriverDocument(kind as any, uri); } catch { left[kind] = uri; }
+      }
+      if (Object.keys(left).length) await AsyncStorage.setItem(PENDING_DOCS_KEY, JSON.stringify(left));
+      else await AsyncStorage.removeItem(PENDING_DOCS_KEY);
+    }).catch(() => {});
+  }, [live]);
 
   // Refresh application status and today's numbers whenever the tab is opened.
   useFocusEffect(useCallback(() => {
