@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { useAuthStore } from '../../store/authStore';
-import { isLiveSession } from '../../services/socket';
+import { isLiveSession, useSocketEvent } from '../../services/socket';
 import {
-  adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminSetHireStatus, adminStats,
+  adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminResolveSos, adminSetHireStatus, adminSosAlerts, adminStats,
 } from '../../services/api';
 import { VEHICLE_TYPES } from '../../utils/constants';
 import {
@@ -15,7 +15,7 @@ import {
 // ── Demo data (dev builds without an admin account) ─────────────────────────
 const DEMO_STATS = {
   ridesToday: 43, ridesTotal: 1247, driversOnline: 18, driversActive: 34, pendingApplications: 2,
-  pendingHires: 3, faresToday: 2840, commissionToday: 568,
+  pendingHires: 3, faresToday: 2840, commissionToday: 568, openSos: 1,
 };
 const DEMO_DRIVERS = [
   { id: 'd1', name: 'Abena Nyarko', phone: '+233551112222', license_number: 'DL-778899', created_at: new Date().toISOString(),
@@ -27,13 +27,29 @@ const DEMO_HIRES = [
     start_date: new Date(Date.now() + 2 * 86400e3).toISOString().slice(0, 10), start_time: '07:00', days: 2, vehicle_type: 'suv', estimated_price: 1100 },
 ];
 
+const DEMO_SOS = [
+  { id: 's1', created_at: new Date(Date.now() - 4 * 60e3).toISOString(), lat: 5.6037, lng: -0.187, contacts_notified: 2,
+    users: { name: 'Efua Mensah', phone: '+233244556677' }, rides: { pickup_address: 'Osu, Accra', destination_address: 'Accra Mall, Spintex Road' } },
+];
+
+/** Socket events and list rows have different shapes; normalise for display. */
+const sosWho = (a: any) => {
+  const p = a.users ?? a.drivers ?? { name: a.name, phone: a.phone };
+  return { name: p?.name ?? 'Unknown', phone: p?.phone as string | undefined, role: a.drivers || a.type === 'driver' ? 'Driver' : 'Rider' };
+};
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+
 const DOC_LABEL: Record<string, string> = { id_document: 'ID', license: 'Licence', vehicle_photo: 'Vehicle' };
 
 export default function AdminDashboardScreen({ navigation }: any) {
   const { isDesktop } = useResponsive();
   const isAdmin = useAuthStore((s) => !!s.user?.isAdmin);
   const live = isAdmin && isLiveSession();
-  const [tab, setTab] = useState<'overview' | 'drivers' | 'bookings'>('overview');
+  const [tab, setTab] = useState<'overview' | 'sos' | 'drivers' | 'bookings'>('overview');
+  const [sos, setSos] = useState<any[]>(live ? [] : DEMO_SOS);
   const [stats, setStats] = useState<any>(live ? null : DEMO_STATS);
   const [drivers, setDrivers] = useState<any[]>(live ? [] : DEMO_DRIVERS);
   const [hires, setHires] = useState<any[]>(live ? [] : DEMO_HIRES);
@@ -46,13 +62,24 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const load = useCallback(async () => {
     if (!live) return;
     try {
-      const [s, d, h] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending')]);
-      setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []);
+      const [s, d, h, a] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending'), adminSosAlerts('open')]);
+      setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []); setSos(a.data.alerts ?? []);
     } catch (err: any) {
       Alert.alert("Couldn't load admin data", err?.response?.data?.error ?? 'Check your connection.');
     }
   }, [live]);
   useEffect(() => { load(); }, [load]);
+
+  // Live SOS alerts. A new one jumps to the top and pops a dialog.
+  useSocketEvent<any>('sos_alert', (a) => {
+    setSos((prev) => (prev.some((x) => x.id === a.id) ? prev : [a, ...prev]));
+    setStats((st: any) => (st ? { ...st, openSos: (st.openSos ?? 0) + 1 } : st));
+    Alert.alert('SOS alert', `${sosWho(a).name} pressed SOS. Call them now.`, [
+      { text: 'Later', style: 'cancel' },
+      { text: 'View', onPress: () => setTab('sos') },
+    ]);
+  }, live);
+  useSocketEvent<any>('sos_update', ({ id }) => setSos((prev) => prev.filter((x) => x.id !== id)), live);
 
   const act = async (key: string, fn: () => Promise<any>, after: () => void, done: string) => {
     if (!live) { after(); Alert.alert(done, 'Demo only: nothing was saved.'); return; }
@@ -73,7 +100,12 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const setHire = (b: any, status: 'confirmed' | 'cancelled') =>
     act(`h-${b.id}`, () => adminSetHireStatus(b.id, status), () => setHires((p) => p.filter((x) => x.id !== b.id)), status === 'confirmed' ? 'Booking confirmed' : 'Booking cancelled');
 
+  const resolveSos = (a: any) =>
+    act(`s-${a.id}`, () => adminResolveSos(a.id), () => setSos((p) => p.filter((x) => x.id !== a.id)), 'Alert resolved');
+  const openUrl = (url: string) => Linking.openURL(url).catch(() => Alert.alert('Open', url));
+
   const STAT_TILES: { label: string; value: string; icon: IconName; tone: Tone }[] = stats ? [
+    { label: 'Open SOS alerts', value: String(sos.length), icon: 'siren', tone: sos.length ? 'danger' : 'success' },
     { label: 'Rides today', value: String(stats.ridesToday), icon: 'car', tone: 'gold' },
     { label: 'Drivers online', value: `${stats.driversOnline}/${stats.driversActive}`, icon: 'users', tone: 'success' },
     { label: 'Fares today', value: `GH₵${Math.round(stats.faresToday).toLocaleString()}`, icon: 'money', tone: 'gold' },
@@ -91,6 +123,7 @@ export default function AdminDashboardScreen({ navigation }: any) {
         <Segmented
           options={[
             { value: 'overview', label: 'Overview' },
+            { value: 'sos', label: `SOS${sos.length ? ` (${sos.length})` : ''}` },
             { value: 'drivers', label: `Applications${drivers.length ? ` (${drivers.length})` : ''}` },
             { value: 'bookings', label: `Hires${hires.length ? ` (${hires.length})` : ''}` },
           ]}
@@ -98,6 +131,55 @@ export default function AdminDashboardScreen({ navigation }: any) {
           onChange={setTab}
         />
       </View>
+
+      {sos.length > 0 && tab !== 'sos' ? (
+        <Pressable onPress={() => setTab('sos')} accessibilityRole="button" style={styles.sosBanner}>
+          <Icon name="siren" size={20} color={colors.white} />
+          <Txt variant="bodyStrong" color={colors.white} style={{ flex: 1 }}>
+            {sos.length === 1 ? '1 open SOS alert' : `${sos.length} open SOS alerts`}
+          </Txt>
+          <Icon name="chevron" size={18} color={colors.white} />
+        </Pressable>
+      ) : null}
+
+      {tab === 'sos' && (
+        sos.length === 0 ? (
+          <EmptyState icon="shield-check" title="No open SOS alerts" message="Alerts appear here the moment a rider or driver presses SOS." />
+        ) : (
+          <View style={{ gap: space.sm, marginTop: space.lg }}>
+            {sos.map((a) => {
+              const who = sosWho(a);
+              return (
+                <Card key={a.id} style={{ borderColor: colors.danger, borderWidth: 1 }}>
+                  <Row gap={space.sm}>
+                    <IconTile icon="siren" tone="danger" size={44} />
+                    <View style={{ flex: 1 }}>
+                      <Txt variant="bodyStrong">{who.name}</Txt>
+                      <Txt variant="caption">{who.role} · {who.phone ?? 'no phone'} · {ago(a.created_at)}</Txt>
+                    </View>
+                    <Badge label={a.contacts_notified ? `${a.contacts_notified} ${a.contacts_notified === 1 ? 'contact' : 'contacts'} texted` : 'No contacts texted'} tone={a.contacts_notified ? 'neutral' : 'warning'} />
+                  </Row>
+                  {a.rides ? (
+                    <Row gap={space.xs} style={{ marginTop: space.sm }}>
+                      <Txt variant="small">{(a.rides.pickup_address ?? '').split(',')[0]}</Txt>
+                      <Icon name="forward" size={14} color={colors.muted} />
+                      <Txt variant="small">{(a.rides.destination_address ?? '').split(',')[0]}</Txt>
+                    </Row>
+                  ) : a.ride_id ? <Txt variant="small" style={{ marginTop: space.sm }}>During a trip</Txt> : null}
+                  <Row gap={space.xs} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
+                    {who.phone ? <Button title="Call" icon="call" variant="danger" size="sm" full={false} onPress={() => openUrl(`tel:${who.phone}`)} /> : null}
+                    {a.lat != null ? (
+                      <Button title="Location" icon="map" variant="secondary" size="sm" full={false}
+                        onPress={() => openUrl(`https://maps.google.com/?q=${a.lat},${a.lng}`)} />
+                    ) : null}
+                    <Button title="Resolve" icon="check" variant="dark" size="sm" full={false} loading={busy === `s-${a.id}`} onPress={() => resolveSos(a)} />
+                  </Row>
+                </Card>
+              );
+            })}
+          </View>
+        )
+      )}
 
       {tab === 'overview' && (
         <View style={styles.grid}>
@@ -218,6 +300,10 @@ export default function AdminDashboardScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+  sosBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.lg, padding: space.md,
+    borderRadius: radius.md, backgroundColor: colors.danger,
+  },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm, marginTop: space.lg },
   doc: {
     width: 92, height: 92, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt,

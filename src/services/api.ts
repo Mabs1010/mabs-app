@@ -193,6 +193,16 @@ export const adminApproveDriver = (id: string) => api.post(`/admin/drivers/${id}
 export const adminRejectDriver = (id: string, reason: string) => api.post(`/admin/drivers/${id}/reject`, { reason });
 export const adminHireBookings = (status = 'pending') => api.get('/admin/hire-bookings', { params: { status } });
 export const adminSetHireStatus = (id: string, status: 'confirmed' | 'cancelled') => api.post(`/admin/hire-bookings/${id}/status`, { status });
+export const adminSosAlerts = (status: 'open' | 'resolved' = 'open') => api.get('/admin/sos', { params: { status } });
+export const adminResolveSos = (id: string, note?: string) => api.post(`/admin/sos/${id}/resolve`, { note });
+
+// ── Safety ──────────────────────────────────────────────────
+export type EmergencyContact = { name: string; phone: string };
+export const getEmergencyContacts = () => api.get<{ contacts: EmergencyContact[] }>('/safety/contacts');
+export const saveEmergencyContacts = (contacts: EmergencyContact[]) => api.put<{ contacts: EmergencyContact[] }>('/safety/contacts', { contacts });
+export const sendSos = (body: { rideId?: string | null; latitude?: number; longitude?: number }) =>
+  api.post('/safety/sos', body, { timeout: 15000 });
+export const markSosSafe = (id: string) => api.post(`/safety/sos/${id}/safe`);
 
 // ── Payments ────────────────────────────────────────────────
 export const topUpWallet = (amount: number, phone: string, provider: string) =>
