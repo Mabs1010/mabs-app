@@ -53,6 +53,11 @@ export const registerUser = (data: {
 
 export const getMe = () => api.get('/auth/me');
 
+export const updateProfile = (data: { name?: string; email?: string }) => api.put('/auth/profile', data);
+
+export const savePlace = (label: 'home' | 'work', place: { address: string; lat: number; lng: number } | null) =>
+  api.put('/auth/places', { label, place });
+
 export const driverSendOTP = (phone: string) => api.post('/auth/driver/send-otp', { phone });
 
 export const driverVerifyOTP = (phone: string, otp: string) => api.post('/auth/driver/verify-otp', { phone, otp });

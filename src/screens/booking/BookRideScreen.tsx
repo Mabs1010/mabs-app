@@ -8,6 +8,7 @@ import {
   Row, SectionHeader, shadow, space, TextField, Txt, useResponsive,
 } from '../../ui';
 import { useRideStore } from '../../store/rideStore';
+import { useAuthStore } from '../../store/authStore';
 import { getEstimate, requestRide, validatePromo } from '../../services/api';
 import { haversineKm, estimateFare, estimateMinutes } from '../../utils/pricing';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
@@ -175,6 +176,11 @@ export default function BookRideScreen({ navigation, route }: any) {
   };
 
   const suggestions = results;
+  const saved = useAuthStore((s) => s.user?.savedPlaces) ?? {};
+  const savedList = (['home', 'work'] as const).filter((k) => saved[k]).map((k) => ({
+    id: `saved-${k}`, name: k === 'home' ? 'Home' : 'Work', address: saved[k]!.address,
+    latitude: saved[k]!.latitude, longitude: saved[k]!.longitude, icon: k,
+  }));
   const chosen = VEHICLE_TYPES.find((v) => v.id === selectedVehicleType) ?? VEHICLE_TYPES[0];
 
   const map = (
@@ -237,6 +243,17 @@ export default function BookRideScreen({ navigation, route }: any) {
     </Row>
   ) : (
     <>
+      {!destQuery.trim() && savedList.length ? (
+        <>
+          <SectionHeader title="Saved" />
+          <ListGroup>
+            {savedList.map((p) => (
+              <ListItem key={p.id} icon={p.icon} tone="gold" title={p.name} subtitle={p.address} chevron={false}
+                onPress={() => selectDestination(p)} />
+            ))}
+          </ListGroup>
+        </>
+      ) : null}
       <SectionHeader title={destQuery.trim().length >= 2 ? (searching ? 'Searching…' : 'Results') : 'Popular places'} />
       {suggestions.length ? (
         <ListGroup>
