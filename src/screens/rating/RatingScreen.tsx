@@ -26,7 +26,7 @@ function StarButton({ active, onPress, index }: { active: boolean; onPress: () =
 
 export default function RatingScreen({ navigation }: any) {
   const { driver, resetRide, estimatedPrice, rideId } = useRideStore();
-  const { addPoints } = useLoyaltyStore();
+  const { addPoints, loadPoints } = useLoyaltyStore();
   const [rating, setRating] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [comment, setComment] = useState('');
@@ -51,9 +51,10 @@ export default function RatingScreen({ navigation }: any) {
         return;
       }
     }
-    const points = Math.floor(estimatedPrice || 20) + 5;
-    addPoints(points);
-    Alert.alert('Thanks for your feedback', `You earned ${points} loyalty points.`, [{ text: 'Done', onPress: finish }]);
+    // Live accounts: the server awarded ride points at completion and 5 for this rating.
+    const points = rideId ? Math.floor(estimatedPrice || 0) + 5 : Math.floor(estimatedPrice || 20) + 5;
+    if (rideId) loadPoints(); else addPoints(points);
+    Alert.alert('Thanks for your feedback', `You earned ${points} loyalty points on this trip.`, [{ text: 'Done', onPress: finish }]);
   };
 
   const chips = rating >= 4 ? QUICK_FEEDBACK : NEEDS_WORK;
