@@ -1,133 +1,144 @@
-import React, { createContext, useContext, useState } from 'react';
-import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
-import Svg, { Path, Rect, G } from 'react-native-svg';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { StyleSheet, View } from 'react-native';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { colors } from '../ui';
+import * as StandIn from './StandInMap';
 
 /**
- * Map stand-in until react-native-maps is wired up in an EAS build.
- * Draws a neutral vector street map and places markers at their real
- * coordinates relative to `region`, so screens look and behave like a map.
+ * Web maps: Leaflet with raster tiles (CARTO Voyager by default — set
+ * EXPO_PUBLIC_MAP_TILES to use another provider). Same API as the native
+ * react-native-maps wrapper, so screens don't change. Custom markers are real
+ * React views portalled into Leaflet's marker elements. If Leaflet can't start
+ * (very old browser), the drawn stand-in map is used instead.
  */
-
 export const PROVIDER_GOOGLE = null;
 
 type Region = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
-const MapCtx = createContext<{ region: Region; w: number; h: number; cy: number } | null>(null);
+type Coord = { latitude: number; longitude: number };
+
+const TILES = process.env.EXPO_PUBLIC_MAP_TILES ?? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+const MapCtx = createContext<L.Map | null>(null);
+
+const zoomFor = (r: Region, heightPx: number) => {
+  // latitudeDelta degrees should span the map height
+  const degPerPx = r.latitudeDelta / Math.max(heightPx, 200);
+  const z = Math.log2(360 / (degPerPx * 256));
+  return Math.max(3, Math.min(18, Math.round(z)));
+};
 
 const DEFAULT_REGION: Region = { latitude: 5.6037, longitude: -0.187, latitudeDelta: 0.05, longitudeDelta: 0.05 };
 
-export function SafeMapView({
-  style, children, region, showsUserLocation, centerOffsetY = 0, fitTo,
-}: {
+export function SafeMapView(props: {
   style?: any; children?: React.ReactNode; region?: Region; showsUserLocation?: boolean;
-  /** Shift the map centre (px) — e.g. upward when a bottom sheet covers part of the map. */
-  centerOffsetY?: number;
-  /** Frame these points instead of using `region`. */
-  fitTo?: { latitude: number; longitude: number }[];
-  [key: string]: any;
+  centerOffsetY?: number; fitTo?: Coord[]; [key: string]: any;
 }) {
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
-  const cy = size.h / 2 + centerOffsetY;
-  // Usable map height (above a bottom sheet) when the centre is shifted up.
-  const visibleH = Math.max(120, size.h + 2 * Math.min(0, centerOffsetY));
-  const r = fitTo && fitTo.length > 1 && size.w > 0 ? frame(fitTo, size.w, visibleH, size.h) : region ?? DEFAULT_REGION;
+  const { style, children, region, showsUserLocation, centerOffsetY = 0, fitTo } = props;
+  const host = useRef<any>(null);
+  const [map, setMap] = useState<L.Map | null>(null);
+  const [failed, setFailed] = useState(false);
+  const r = region ?? DEFAULT_REGION;
+  const bottomPad = centerOffsetY < 0 ? -centerOffsetY * 2 : 0;
+
+  useEffect(() => {
+    const el: HTMLElement | null = host.current;
+    if (!el) return;
+    try {
+      const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true });
+      L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19, subdomains: 'abcd' }).addTo(m);
+      m.attributionControl.setPrefix(false);
+      m.setView([r.latitude, r.longitude], zoomFor(r, el.clientHeight));
+      setMap(m);
+      // keep tiles correct when the container resizes (sheets, rotations)
+      const ro = new ResizeObserver(() => m.invalidateSize());
+      ro.observe(el);
+      return () => { ro.disconnect(); m.remove(); setMap(null); };
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+
+  // Follow region / fitTo changes; shift the centre above any bottom sheet.
+  const fitKey = fitTo?.map((p) => `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}`).join('|');
+  const regionKey = `${r.latitude.toFixed(5)},${r.longitude.toFixed(5)},${r.latitudeDelta.toFixed(4)}`;
+  useEffect(() => {
+    if (!map) return;
+    const el = map.getContainer();
+    if (fitTo && fitTo.length > 1) {
+      const b = L.latLngBounds(fitTo.map((p) => [p.latitude, p.longitude] as [number, number]));
+      map.fitBounds(b, { paddingTopLeft: [60, 70], paddingBottomRight: [60, 70 + bottomPad], maxZoom: 16, animate: true });
+    } else {
+      const z = zoomFor(r, el.clientHeight);
+      const target = map.project([r.latitude, r.longitude], z).add([0, bottomPad / 2]);
+      map.setView(map.unproject(target, z), z, { animate: true });
+    }
+  }, [map, fitKey, regionKey, bottomPad]);
+
+  if (failed) return <StandIn.SafeMapView {...props} />;
 
   return (
-    <View style={[styles.map, style]} onLayout={onLayout}>
-      <Svg width="100%" height="100%" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" style={StyleSheet.absoluteFill}>
-        <Rect x="0" y="0" width="400" height="400" fill="#EFEAE2" />
-        {/* water */}
-        <Path d="M0 330 C 80 310, 150 352, 230 336 S 360 300, 400 318 L 400 400 L 0 400 Z" fill="#D5E6EE" />
-        {/* parks */}
-        <Rect x="250" y="40" width="90" height="60" rx="10" fill="#DDEBD3" />
-        <Rect x="40" y="200" width="70" height="50" rx="10" fill="#DDEBD3" />
-        {/* minor streets */}
-        <G stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round">
-          <Path d="M0 60 H400" /><Path d="M0 140 H400" /><Path d="M0 270 H400" />
-          <Path d="M70 0 V330" /><Path d="M150 0 V320" /><Path d="M300 0 V310" /><Path d="M370 0 V310" />
-          <Path d="M200 140 L 260 270" />
-        </G>
-        {/* main roads */}
-        <G stroke="#F6E2A6" strokeWidth="11" strokeLinecap="round" fill="none">
-          <Path d="M-10 205 C 90 190, 180 220, 260 195 S 380 170, 410 180" />
-          <Path d="M225 -10 C 215 80, 240 150, 220 230 S 200 300, 210 340" />
-        </G>
-        <G stroke="#E9C766" strokeWidth="2" strokeLinecap="round" fill="none" opacity={0.6}>
-          <Path d="M-10 205 C 90 190, 180 220, 260 195 S 380 170, 410 180" />
-          <Path d="M225 -10 C 215 80, 240 150, 220 230 S 200 300, 210 340" />
-        </G>
-      </Svg>
-
-      <MapCtx.Provider value={{ region: r, w: size.w, h: size.h, cy }}>
-        {size.w > 0 ? children : null}
+    <View style={[styles.map, style]}>
+      <View ref={host} style={StyleSheet.absoluteFill} />
+      <MapCtx.Provider value={map}>
+        {map ? children : null}
+        {map && showsUserLocation ? <UserDot map={map} at={r} /> : null}
       </MapCtx.Provider>
-
-      {showsUserLocation && size.w > 0 ? (
-        <View pointerEvents="none" style={[styles.userWrap, { left: size.w / 2 - 22, top: cy - 22 }]}>
-          <View style={styles.userHalo} />
-          <View style={styles.userDot} />
-        </View>
-      ) : null}
     </View>
   );
 }
 
-/** Region (same lat/lng scale in px) that fits all points inside the visible area. */
-function frame(points: { latitude: number; longitude: number }[], w: number, visibleH: number, h: number): Region {
-  const lats = points.map((p) => p.latitude);
-  const lngs = points.map((p) => p.longitude);
-  const spanLat = Math.max(0.004, Math.max(...lats) - Math.min(...lats));
-  const spanLng = Math.max(0.004, Math.max(...lngs) - Math.min(...lngs));
-  // degrees per pixel needed on each axis, with ~30% margin
-  const dpp = Math.max(spanLng / (w * 0.7), spanLat / (visibleH * 0.7));
-  return {
-    latitude: (Math.max(...lats) + Math.min(...lats)) / 2,
-    longitude: (Math.max(...lngs) + Math.min(...lngs)) / 2,
-    latitudeDelta: dpp * h,
-    longitudeDelta: dpp * w,
-  };
+function UserDot({ map, at }: { map: L.Map; at: Coord }) {
+  useEffect(() => {
+    const halo = L.circleMarker([at.latitude, at.longitude], { radius: 18, stroke: false, fillColor: colors.info, fillOpacity: 0.16 }).addTo(map);
+    const dot = L.circleMarker([at.latitude, at.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: colors.info, fillOpacity: 1 }).addTo(map);
+    return () => { halo.remove(); dot.remove(); };
+  }, [map, at.latitude, at.longitude]);
+  return null;
 }
 
-export function SafeMarker({
-  coordinate, children,
-}: { coordinate?: { latitude: number; longitude: number }; title?: string; children?: React.ReactNode; [key: string]: any }) {
-  const ctx = useContext(MapCtx);
-  if (!ctx || !coordinate || !children) return null;
-  const { region, w, h, cy } = ctx;
-  const x = w / 2 + ((coordinate.longitude - region.longitude) / region.longitudeDelta) * w;
-  const y = cy - ((coordinate.latitude - region.latitude) / region.latitudeDelta) * h;
-  if (x < -40 || y < -40 || x > w + 40 || y > h + 40) return null;
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: x - 18, top: y - 18 }}>
-      {children}
-    </View>
-  );
+/** A React view as a map marker (centred on the coordinate). */
+export function SafeMarker({ coordinate, children, title }: { coordinate?: Coord; title?: string; children?: React.ReactNode; [k: string]: any }) {
+  const map = useContext(MapCtx);
+  const el = useMemo(() => {
+    const d = document.createElement('div');
+    d.style.cssText = 'display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);';
+    return d;
+  }, []);
+  const marker = useRef<L.Marker | null>(null);
+
+  useEffect(() => {
+    if (!map || !coordinate) return;
+    const icon = L.divIcon({ html: el, className: 'mabs-marker', iconSize: [0, 0] });
+    marker.current = L.marker([coordinate.latitude, coordinate.longitude], { icon, title, keyboard: false, interactive: false }).addTo(map);
+    return () => { marker.current?.remove(); marker.current = null; };
+  }, [map]);
+
+  useEffect(() => {
+    if (coordinate) marker.current?.setLatLng([coordinate.latitude, coordinate.longitude]);
+  }, [coordinate?.latitude, coordinate?.longitude]);
+
+  if (!map || !coordinate || !children) return null;
+  return createPortal(children as any, el);
 }
 
-export function SafePolyline({
-  coordinates, strokeColor = colors.espresso, strokeWidth = 4,
-}: { coordinates?: { latitude: number; longitude: number }[]; strokeColor?: string; strokeWidth?: number; [key: string]: any }) {
-  const ctx = useContext(MapCtx);
-  if (!ctx || !coordinates || coordinates.length < 2) return null;
-  const { region, w, cy, h } = ctx;
-  const pts = coordinates.map((c) => {
-    const x = w / 2 + ((c.longitude - region.longitude) / region.longitudeDelta) * w;
-    const y = cy - ((c.latitude - region.latitude) / region.latitudeDelta) * h;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  const d = 'M' + pts.join(' L');
-  return (
-    <Svg pointerEvents="none" width={w} height={h} style={StyleSheet.absoluteFill}>
-      <Path d={d} stroke="#FFFFFF" strokeWidth={strokeWidth + 4} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <Path d={d} stroke={strokeColor} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </Svg>
-  );
+export function SafePolyline({ coordinates, strokeColor = colors.espresso, strokeWidth = 4 }: {
+  coordinates?: Coord[]; strokeColor?: string; strokeWidth?: number; [k: string]: any;
+}) {
+  const map = useContext(MapCtx);
+  const key = coordinates?.map((c) => `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`).join('|');
+  useEffect(() => {
+    if (!map || !coordinates || coordinates.length < 2) return;
+    const pts = coordinates.map((c) => [c.latitude, c.longitude] as [number, number]);
+    const casing = L.polyline(pts, { color: '#ffffff', weight: strokeWidth + 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+    const line = L.polyline(pts, { color: strokeColor, weight: strokeWidth, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+    return () => { casing.remove(); line.remove(); };
+  }, [map, key, strokeColor, strokeWidth]);
+  return null;
 }
 
 const styles = StyleSheet.create({
   map: { backgroundColor: '#EFEAE2', overflow: 'hidden', minHeight: 200 },
-  userWrap: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  userHalo: { position: 'absolute', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(37,99,235,0.16)' },
-  userDot: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.info, borderWidth: 3, borderColor: colors.white },
 });
