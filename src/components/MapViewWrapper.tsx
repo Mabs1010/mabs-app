@@ -7,7 +7,7 @@ import { colors } from '../ui';
 import * as StandIn from './StandInMap';
 
 /**
- * Web maps: Leaflet with raster tiles (CARTO Voyager by default — set
+ * Web maps: Leaflet with raster tiles (OpenStreetMap by default — set
  * EXPO_PUBLIC_MAP_TILES to use another provider). Same API as the native
  * react-native-maps wrapper, so screens don't change. Custom markers are real
  * React views portalled into Leaflet's marker elements. If Leaflet can't start
@@ -18,8 +18,14 @@ export const PROVIDER_GOOGLE = null;
 type Region = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 type Coord = { latitude: number; longitude: number };
 
-const TILES = process.env.EXPO_PUBLIC_MAP_TILES ?? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// The default is the OpenStreetMap tile server, which is fine for development
+// and light use but not for a busy production site (see the OSM tile usage
+// policy). For production, point EXPO_PUBLIC_MAP_TILES at a keyed provider
+// (MapTiler, Stadia, Mapbox…) and set EXPO_PUBLIC_MAP_ATTRIBUTION to match.
+// (CARTO's free basemaps now need an API key and draw "API KEY REQUIRED".)
+const TILES = process.env.EXPO_PUBLIC_MAP_TILES ?? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTRIBUTION = process.env.EXPO_PUBLIC_MAP_ATTRIBUTION
+  ?? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 const MapCtx = createContext<L.Map | null>(null);
 
@@ -48,7 +54,7 @@ export function SafeMapView(props: {
     if (!el) return;
     try {
       const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true });
-      L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19, subdomains: 'abcd' }).addTo(m);
+      L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19, subdomains: 'abc' }).addTo(m);
       m.attributionControl.setPrefix(false);
       m.setView([r.latitude, r.longitude], zoomFor(r, el.clientHeight));
       setMap(m);
