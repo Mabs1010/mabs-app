@@ -6,6 +6,8 @@ import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/b
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/authStore';
 import { useSocketSession } from '../services/socket';
+import { usePushRegistration } from '../services/notificationService';
+import { navigationRef } from './navigationRef';
 import { colors, fonts, radius, shadow, Icon, IconName } from '../ui';
 
 // Auth
@@ -186,8 +188,10 @@ export default function AppNavigator({ initialOnboarded = true }: { initialOnboa
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDriver = useAuthStore((s) => s.user?.role === 'driver');
   useSocketSession(); // one live connection while signed in with a real account
+  usePushRegistration(); // device push token ↔ server, and notification taps
   return (
     <NavigationContainer
+      ref={navigationRef}
       theme={navTheme}
       documentTitle={{ formatter: (_o, route) => (route?.name ? `${TITLES[route.name] ?? route.name} · MABS` : 'MABS') }}>
       {!isAuthenticated ? <AuthStack showOnboarding={!initialOnboarded} /> : isDriver ? <DriverStack /> : <MainStack />}

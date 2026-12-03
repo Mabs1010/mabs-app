@@ -5,7 +5,9 @@ import { SafeMapView, SafeMarker } from '../../components/MapViewWrapper';
 import { useRideStore } from '../../store/rideStore';
 import { useAuthStore } from '../../store/authStore';
 import { requestLocationPermission, getCurrentLocation } from '../../services/locationService';
-import { getNearbyDrivers } from '../../services/api';
+import { getNearbyDrivers, getNotifications } from '../../services/api';
+import { useFocusEffect } from '@react-navigation/native';
+import { isLiveSession } from '../../services/socket';
 import { MOCK_DRIVERS } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
@@ -97,6 +99,12 @@ export default function HomeScreen({ navigation }: any) {
   const firstName = user?.name?.split(' ')[0] ?? 'there';
 
   const sheetIn = useRef(new Animated.Value(0)).current;
+  // Unread notifications drive the bell's dot (always on in demo mode).
+  const [unread, setUnread] = useState(DEMO_FALLBACKS && !isLiveSession() ? 2 : 0);
+  useFocusEffect(React.useCallback(() => {
+    if (!isLiveSession()) return;
+    getNotifications().then((r) => setUnread(Number(r.data?.unread ?? 0))).catch(() => {});
+  }, []));
 
   // Mock drivers are a dev-only stand-in; release builds show only real drivers.
   const demoDrivers = DEMO_FALLBACKS ? MOCK_DRIVERS.filter((d) => d.available && d.city === 'Accra') : [];
@@ -225,7 +233,7 @@ export default function HomeScreen({ navigation }: any) {
         <Txt variant="caption" color={dark ? colors.onDarkSoft : colors.muted}>{greeting}</Txt>
         <Txt variant="h3" numberOfLines={1}>{firstName}</Txt>
       </View>
-      <IconButton icon="bell" badge onPress={() => navigation.navigate('Notifications')} accessibilityLabel="Notifications" />
+      <IconButton icon="bell" badge={unread > 0} onPress={() => navigation.navigate('Notifications')} accessibilityLabel={unread ? `Notifications, ${unread} unread` : 'Notifications'} />
     </Row>
   );
 

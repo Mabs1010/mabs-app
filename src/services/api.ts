@@ -142,6 +142,10 @@ export const startTrip = (rideId: string) => api.post(`/drivers/rides/${rideId}/
 export const completeTrip = (rideId: string) => api.post(`/drivers/rides/${rideId}/complete`);
 export const getDriverEarnings = () => api.get('/drivers/earnings');
 
+// ── Notifications ───────────────────────────────────────────
+export const getNotifications = () => api.get('/notifications');
+export const markNotificationsRead = (id?: string) => api.post('/notifications/read', id ? { id } : {});
+
 // ── Payments ────────────────────────────────────────────────
 export const topUpWallet = (amount: number, phone: string, provider: string) =>
   api.post('/payments/topup', { amount, phone, provider });
