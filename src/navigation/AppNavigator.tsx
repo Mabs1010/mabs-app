@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
@@ -8,6 +8,8 @@ import { useAuthStore } from '../store/authStore';
 import { useSocketSession } from '../services/socket';
 import { usePushRegistration } from '../services/notificationService';
 import { navigationRef } from './navigationRef';
+import { useSettingsStore } from '../store/settingsStore';
+import { TKey, useT } from '../i18n';
 import { colors, fonts, radius, shadow, Icon, IconName } from '../ui';
 
 // Auth
@@ -48,19 +50,20 @@ import SettingsScreen from '../screens/settings/SettingsScreen';
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const TABS: Record<string, { label: string; icon: IconName }> = {
-  Home: { label: 'Home', icon: 'home' },
-  RideHistory: { label: 'Trips', icon: 'clock' },
-  Wallet: { label: 'Wallet', icon: 'wallet' },
-  Profile: { label: 'Account', icon: 'user' },
+const TABS: Record<string, { label: TKey; icon: IconName }> = {
+  Home: { label: 'tab.home', icon: 'home' },
+  RideHistory: { label: 'tab.trips', icon: 'clock' },
+  Wallet: { label: 'tab.wallet', icon: 'wallet' },
+  Profile: { label: 'tab.account', icon: 'user' },
   // driver app
-  DriverHome: { label: 'Drive', icon: 'car' },
-  DriverEarnings: { label: 'Earnings', icon: 'money' },
+  DriverHome: { label: 'tab.drive', icon: 'car' },
+  DriverEarnings: { label: 'tab.earnings', icon: 'money' },
 };
 
 /** Floating dock — same look on phones and centred (not stretched) on desktop. */
 function Dock({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   return (
     <View pointerEvents="box-none" style={[dock.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
       <View style={dock.bar}>
@@ -77,10 +80,10 @@ function Dock({ state, navigation }: BottomTabBarProps) {
               onPress={onPress}
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
-              accessibilityLabel={tab.label}
+              accessibilityLabel={t(tab.label)}
               style={[dock.item, focused && dock.itemActive]}>
               <Icon name={tab.icon} size={20} color={focused ? colors.espresso : colors.onDarkSoft} strokeWidth={focused ? 2.4 : 2} />
-              {focused ? <Text style={dock.label}>{tab.label}</Text> : null}
+              {focused ? <Text style={dock.label}>{t(tab.label)}</Text> : null}
             </Pressable>
           );
         })}
@@ -188,6 +191,7 @@ export default function AppNavigator({ initialOnboarded = true }: { initialOnboa
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDriver = useAuthStore((s) => s.user?.role === 'driver');
   useSocketSession(); // one live connection while signed in with a real account
+  useEffect(() => { useSettingsStore.getState().loadSettings(); }, []); // language etc.
   usePushRegistration(); // device push token ↔ server, and notification taps
   return (
     <NavigationContainer

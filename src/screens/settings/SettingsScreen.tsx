@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Switch, View } from 'react-native';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useT } from '../../i18n';
 import {
   Alert, AppBar, colors, GhanaFlag, IconName, ListGroup, ListItem, Row, Screen, SectionHeader, Segmented, space, Txt,
 } from '../../ui';
@@ -38,12 +39,13 @@ export default function SettingsScreen({ navigation }: any) {
   } = useSettingsStore();
 
   useEffect(() => { loadSettings(); }, []);
+  const t = useT();
 
   return (
     <Screen header={<AppBar title="Settings" onBack={() => navigation.goBack()} />}>
-      <SectionHeader title="Language" style={{ marginTop: space.xs }} />
+      <SectionHeader title={t('settings.language')} style={{ marginTop: space.xs }} />
       <Segmented options={LANGUAGES} value={language} onChange={(v) => setLanguage(v as 'en' | 'tw' | 'pidgin')} />
-      <Txt variant="caption" style={{ marginTop: space.xs }}>Twi and Pidgin translations are in progress.</Txt>
+      <Txt variant="caption" style={{ marginTop: space.xs }}>{t('settings.langNote')}</Txt>
 
       <SectionHeader title="Preferences" />
       <ListGroup>

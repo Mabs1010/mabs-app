@@ -16,6 +16,7 @@ import AnimatedAvatar from '../../components/AnimatedAvatar';
 import {
   Alert, Badge, Button, colors, Icon, IconButton, radius, Row, shadow, space, Txt, useResponsive,
 } from '../../ui';
+import { useT } from '../../i18n';
 
 const MAP_PROVIDER = Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined;
 
@@ -117,6 +118,7 @@ function CompletedScreen({ navigation, driverName, fare }: { navigation: any; dr
 // ── Main ─────────────────────────────────────────────────────────────────────
 export default function RideTrackingScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   const { isDesktop, height } = useResponsive();
   const {
     pickup, destination, rideId, driver, driverLocation, estimatedPrice,
@@ -296,16 +298,16 @@ export default function RideTrackingScreen({ navigation }: any) {
   }
 
   const title =
-    phase === 'searching' ? 'Finding your driver' :
-    phase === 'arriving' ? (etaMin ? `Arriving in ${etaMin} min` : 'Driver on the way') :
-    phase === 'here' ? 'Your driver is here' :
-    etaMin ? `${etaMin} min to destination` : 'Enjoy your ride';
+    phase === 'searching' ? t('trip.finding') :
+    phase === 'arriving' ? (etaMin ? t('trip.arrivingIn', { n: etaMin }) : t('trip.onTheWay')) :
+    phase === 'here' ? t('trip.here') :
+    etaMin ? t('trip.toDestination', { n: etaMin }) : t('trip.enjoy');
 
   const subtitle =
     phase === 'searching' ? `Matching you with a nearby driver · ${Math.floor(searchingFor / 60)}:${String(searchingFor % 60).padStart(2, '0')}` :
-    phase === 'arriving' ? `Meet at ${pickup?.address ?? 'your pickup point'}` :
-    phase === 'here' ? `Look for ${[driver?.vehicleColor, driver?.vehicleMake, driver?.vehicleModel].filter(Boolean).join(' ') || 'your car'}${driver?.plateNumber ? ` · ${driver.plateNumber}` : ''}` :
-    `Heading to ${destination?.address?.split(',')[0] ?? 'your destination'}`;
+    phase === 'arriving' ? t('trip.meetAt', { place: pickup?.address ?? 'your pickup point' }) :
+    phase === 'here' ? t('trip.lookFor', { car: `${[driver?.vehicleColor, driver?.vehicleMake, driver?.vehicleModel].filter(Boolean).join(' ') || 'your car'}${driver?.plateNumber ? ` · ${driver.plateNumber}` : ''}` }) :
+    t('trip.headingTo', { place: destination?.address?.split(',')[0] ?? 'your destination' });
 
   const map = (
     <MapView
