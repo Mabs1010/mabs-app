@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { fromApiUser, useAuthStore } from '../../store/authStore';
-import { savePlace, updateProfile } from '../../services/api';
+import { savePlace, updateProfile, uploadProfilePhoto } from '../../services/api';
+import DriverDocuments from '../../components/DriverDocuments';
 import { isLiveSession } from '../../services/socket';
 import PlacePicker, { PickedPlace } from '../../components/PlacePicker';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
@@ -68,7 +69,16 @@ export default function ProfileScreen({ navigation }: any) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7,
     });
-    if (!result.canceled && result.assets[0]) updateUser({ profilePhoto: result.assets[0].uri });
+    if (result.canceled || !result.assets[0]) return;
+    const uri = result.assets[0].uri;
+    updateUser({ profilePhoto: uri }); // show it right away
+    if (!live) return;
+    try {
+      const res = await uploadProfilePhoto(uri);
+      updateUser({ profilePhoto: res.data.profilePhoto });
+    } catch (err: any) {
+      Alert.alert("Couldn't upload photo", err?.response?.data?.error ?? 'Check your connection and try again.');
+    }
   };
 
   const handleLogout = () => {
@@ -91,7 +101,7 @@ export default function ProfileScreen({ navigation }: any) {
     { icon: 'shield', label: 'Safety', subtitle: 'Emergency contacts and SOS', screen: 'SOS' },
     { icon: 'settings', label: 'Settings', screen: 'Settings' },
     // Admin Dashboard is mock-only with no role check: dev builds only until admin roles exist.
-    ...(DEMO_FALLBACKS && !isDriver ? [{ icon: 'dashboard' as IconName, label: 'Admin dashboard', subtitle: 'Dev only', screen: 'AdminDashboard' }] : []),
+    ...((user?.isAdmin || (DEMO_FALLBACKS && !live)) && !isDriver ? [{ icon: 'dashboard' as IconName, label: 'Admin dashboard', subtitle: 'Dev only', screen: 'AdminDashboard' }] : []),
   ];
 
   const header = (
@@ -156,6 +166,8 @@ export default function ProfileScreen({ navigation }: any) {
             <Card variant="flat"><Txt variant="small">No vehicle on file.</Txt></Card>
           )}
           {user?.licenseNumber ? <Txt variant="caption" style={{ marginTop: space.xs }}>Licence {user.licenseNumber}</Txt> : null}
+          <SectionHeader title="Documents" />
+          <DriverDocuments />
         </>
       ) : null}
 

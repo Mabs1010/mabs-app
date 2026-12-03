@@ -1,145 +1,231 @@
-import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
+import { useAuthStore } from '../../store/authStore';
+import { isLiveSession } from '../../services/socket';
 import {
-  Alert, AppBar, Badge, Button, Card, colors, Icon, IconName, IconTile, ListGroup, ListItem, Row, Screen,
-  SectionHeader, Segmented, space, Tone, Txt, useResponsive,
+  adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminSetHireStatus, adminStats,
+} from '../../services/api';
+import { VEHICLE_TYPES } from '../../utils/constants';
+import {
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconName, IconTile, radius, Row, Screen,
+  SectionHeader, Segmented, shadow, space, TextField, Tone, Txt, useResponsive,
 } from '../../ui';
 
-// Mock-only admin view (dev builds). TODO(upgrade): real admin API + role checks.
-const MOCK_STATS = {
-  totalRides: 1247,
-  todayRides: 43,
-  activeDrivers: 18,
-  totalDrivers: 34,
-  todayRevenue: 2840,
-  monthRevenue: 67500,
-  pendingBookings: 7,
-  completedToday: 38,
+// ── Demo data (dev builds without an admin account) ─────────────────────────
+const DEMO_STATS = {
+  ridesToday: 43, ridesTotal: 1247, driversOnline: 18, driversActive: 34, pendingApplications: 2,
+  pendingHires: 3, faresToday: 2840, commissionToday: 568,
 };
-
-const MOCK_DRIVERS = [
-  { id: 'd1', name: 'Kofi Asante', status: 'online', trips: 312, rating: 4.9, vehicle: 'Toyota Corolla' },
-  { id: 'd2', name: 'Yaw Boateng', status: 'online', trips: 198, rating: 4.8, vehicle: 'Land Cruiser' },
-  { id: 'd3', name: 'Abena Sarpong', status: 'offline', trips: 421, rating: 4.9, vehicle: 'Toyota HiAce' },
-  { id: 'd4', name: 'Kwesi Mensah', status: 'on_trip', trips: 145, rating: 4.7, vehicle: 'Ford Ranger' },
+const DEMO_DRIVERS = [
+  { id: 'd1', name: 'Abena Nyarko', phone: '+233551112222', license_number: 'DL-778899', created_at: new Date().toISOString(),
+    vehicles: [{ vehicle_type: 'suv', make: 'Toyota', model: 'RAV4', year: 2020, color: 'White', plate_number: 'GE-4410-20' }],
+    driver_documents: [{ kind: 'id_document', url: null }, { kind: 'license', url: null }], missing_documents: ['vehicle_photo'] },
+];
+const DEMO_HIRES = [
+  { id: 'b1', users: { name: 'Ama Owusu', phone: '+233241234567' }, pickup_address: 'Accra', destination_address: 'Kumasi',
+    start_date: new Date(Date.now() + 2 * 86400e3).toISOString().slice(0, 10), start_time: '07:00', days: 2, vehicle_type: 'suv', estimated_price: 1100 },
 ];
 
-const MOCK_BOOKINGS = [
-  { id: 'b1', rider: 'Ama Owusu', from: 'Accra', to: 'Kumasi', date: 'Today 2PM', status: 'pending', amount: 350 },
-  { id: 'b2', rider: 'Kwame Frimpong', from: 'Tema', to: 'Accra', date: 'Today 4PM', status: 'confirmed', amount: 45 },
-  { id: 'b3', rider: 'Efua Mensah', from: 'Accra', to: 'Tamale', date: 'Tomorrow 8AM', status: 'pending', amount: 650 },
-];
-
-const STATUS_TONE: Record<string, Tone> = {
-  online: 'success', offline: 'neutral', on_trip: 'warning', pending: 'warning', confirmed: 'success', cancelled: 'danger',
-};
-
-const STATS: { label: string; value: string; icon: IconName; tone: Tone }[] = [
-  { label: "Today's rides", value: String(MOCK_STATS.todayRides), icon: 'car', tone: 'gold' },
-  { label: 'Active drivers', value: `${MOCK_STATS.activeDrivers}/${MOCK_STATS.totalDrivers}`, icon: 'users', tone: 'success' },
-  { label: 'Revenue today', value: `GH₵${MOCK_STATS.todayRevenue.toLocaleString()}`, icon: 'money', tone: 'gold' },
-  { label: 'Pending bookings', value: String(MOCK_STATS.pendingBookings), icon: 'clipboard', tone: 'warning' },
-  { label: 'Total rides', value: MOCK_STATS.totalRides.toLocaleString(), icon: 'chart', tone: 'info' },
-  { label: 'Revenue this month', value: `GH₵${MOCK_STATS.monthRevenue.toLocaleString()}`, icon: 'trending', tone: 'info' },
-];
-
-const ACTIONS: { icon: IconName; label: string }[] = [
-  { icon: 'megaphone', label: 'Send push notification' },
-  { icon: 'ticket', label: 'Create promo code' },
-  { icon: 'cash', label: 'Process driver payouts' },
-  { icon: 'file', label: 'Export reports' },
-];
+const DOC_LABEL: Record<string, string> = { id_document: 'ID', license: 'Licence', vehicle_photo: 'Vehicle' };
 
 export default function AdminDashboardScreen({ navigation }: any) {
-  const { isTablet, isDesktop } = useResponsive();
+  const { isDesktop } = useResponsive();
+  const isAdmin = useAuthStore((s) => !!s.user?.isAdmin);
+  const live = isAdmin && isLiveSession();
   const [tab, setTab] = useState<'overview' | 'drivers' | 'bookings'>('overview');
-  const statWidth = isDesktop ? '32.3%' : '48.8%';
+  const [stats, setStats] = useState<any>(live ? null : DEMO_STATS);
+  const [drivers, setDrivers] = useState<any[]>(live ? [] : DEMO_DRIVERS);
+  const [hires, setHires] = useState<any[]>(live ? [] : DEMO_HIRES);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<any | null>(null);
+  const [reason, setReason] = useState('');
+  const [preview, setPreview] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!live) return;
+    try {
+      const [s, d, h] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending')]);
+      setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []);
+    } catch (err: any) {
+      Alert.alert("Couldn't load admin data", err?.response?.data?.error ?? 'Check your connection.');
+    }
+  }, [live]);
+  useEffect(() => { load(); }, [load]);
+
+  const act = async (key: string, fn: () => Promise<any>, after: () => void, done: string) => {
+    if (!live) { after(); Alert.alert(done, 'Demo only: nothing was saved.'); return; }
+    setBusy(key);
+    try { await fn(); after(); load(); } catch (err: any) {
+      Alert.alert('Action failed', err?.response?.data?.error ?? 'Please try again.');
+    } finally { setBusy(null); }
+  };
+
+  const approve = (d: any) => act(`a-${d.id}`, () => adminApproveDriver(d.id), () => setDrivers((p) => p.filter((x) => x.id !== d.id)), `${d.name} approved`);
+  const reject = () => {
+    const d = rejecting;
+    if (!d || reason.trim().length < 5) return;
+    setRejecting(null);
+    act(`r-${d.id}`, () => adminRejectDriver(d.id, reason.trim()), () => setDrivers((p) => p.filter((x) => x.id !== d.id)), `${d.name} rejected`);
+    setReason('');
+  };
+  const setHire = (b: any, status: 'confirmed' | 'cancelled') =>
+    act(`h-${b.id}`, () => adminSetHireStatus(b.id, status), () => setHires((p) => p.filter((x) => x.id !== b.id)), status === 'confirmed' ? 'Booking confirmed' : 'Booking cancelled');
+
+  const STAT_TILES: { label: string; value: string; icon: IconName; tone: Tone }[] = stats ? [
+    { label: 'Rides today', value: String(stats.ridesToday), icon: 'car', tone: 'gold' },
+    { label: 'Drivers online', value: `${stats.driversOnline}/${stats.driversActive}`, icon: 'users', tone: 'success' },
+    { label: 'Fares today', value: `GH₵${Math.round(stats.faresToday).toLocaleString()}`, icon: 'money', tone: 'gold' },
+    { label: 'Commission today', value: `GH₵${Math.round(stats.commissionToday).toLocaleString()}`, icon: 'trending', tone: 'info' },
+    { label: 'Applications to review', value: String(stats.pendingApplications), icon: 'id-card', tone: 'warning' },
+    { label: 'Hire bookings to confirm', value: String(stats.pendingHires), icon: 'clipboard', tone: 'warning' },
+  ] : [];
 
   return (
-    <Screen width="wide" header={<AppBar title="Admin" subtitle="Dev preview · sample data" onBack={() => navigation.goBack()} />}>
-      <View style={{ maxWidth: 480 }}>
+    <Screen
+      width="wide"
+      header={<AppBar title="Admin" subtitle={live ? 'Live data' : 'Demo data'} onBack={() => navigation.goBack()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}>
+      <View style={{ maxWidth: 520 }}>
         <Segmented
-          options={[{ value: 'overview', label: 'Overview' }, { value: 'drivers', label: 'Drivers' }, { value: 'bookings', label: 'Bookings' }]}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'drivers', label: `Applications${drivers.length ? ` (${drivers.length})` : ''}` },
+            { value: 'bookings', label: `Hires${hires.length ? ` (${hires.length})` : ''}` },
+          ]}
           value={tab}
           onChange={setTab}
         />
       </View>
 
       {tab === 'overview' && (
-        <>
-          <View style={styles.grid}>
-            {STATS.map((st) => (
-              <Card key={st.label} style={{ width: statWidth as any, gap: space.sm }}>
-                <IconTile icon={st.icon} tone={st.tone} size={38} />
-                <View>
-                  <Txt variant="h2">{st.value}</Txt>
-                  <Txt variant="caption">{st.label}</Txt>
-                </View>
-              </Card>
-            ))}
-          </View>
-          <SectionHeader title="Quick actions" />
-          <ListGroup style={isTablet ? { maxWidth: 560 } : undefined}>
-            {ACTIONS.map((a) => (
-              <ListItem key={a.label} icon={a.icon} title={a.label} onPress={() => Alert.alert(a.label, 'Coming soon.')} />
-            ))}
-          </ListGroup>
-        </>
+        <View style={styles.grid}>
+          {STAT_TILES.map((st) => (
+            <Card key={st.label} style={{ width: (isDesktop ? '32.3%' : '48.8%') as any, gap: space.sm }}>
+              <IconTile icon={st.icon} tone={st.tone} size={38} />
+              <View>
+                <Txt variant="h2">{st.value}</Txt>
+                <Txt variant="caption">{st.label}</Txt>
+              </View>
+            </Card>
+          ))}
+          {!stats ? <Txt variant="small">Loading…</Txt> : null}
+        </View>
       )}
 
       {tab === 'drivers' && (
-        <>
-          <SectionHeader title={`Drivers (${MOCK_DRIVERS.length})`} action="Add driver" onAction={() => Alert.alert('Add driver', 'Coming soon.')} />
-          <ListGroup>
-            {MOCK_DRIVERS.map((d) => (
-              <ListItem
-                key={d.id}
-                leading={<AnimatedAvatar name={d.name} size={38} />}
-                title={d.name}
-                subtitle={`${d.vehicle} · ${d.rating} rating · ${d.trips} trips`}
-                right={<Badge label={d.status.replace('_', ' ')} tone={STATUS_TONE[d.status]} />}
-                onPress={() => Alert.alert(d.name, 'Driver management is coming soon.')}
-              />
-            ))}
-          </ListGroup>
-        </>
+        drivers.length === 0 ? (
+          <EmptyState icon="id-card" title="No applications waiting" message="New driver applications will appear here for review." />
+        ) : (
+          <View style={{ gap: space.sm, marginTop: space.lg }}>
+            {drivers.map((d) => {
+              const v = d.vehicles?.[0];
+              const vt = VEHICLE_TYPES.find((x) => x.id === v?.vehicle_type);
+              return (
+                <Card key={d.id}>
+                  <Row gap={space.sm}>
+                    <AnimatedAvatar name={d.name} size={44} />
+                    <View style={{ flex: 1 }}>
+                      <Txt variant="bodyStrong">{d.name}</Txt>
+                      <Txt variant="caption">{d.phone} · Licence {d.license_number}</Txt>
+                    </View>
+                    <Badge label={`Applied ${new Date(d.created_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}`} tone="neutral" />
+                  </Row>
+                  {v ? (
+                    <Txt variant="small" style={{ marginTop: space.sm }}>
+                      {vt?.name ?? v.vehicle_type} · {v.color} {v.make} {v.model} {v.year} · {v.plate_number}
+                    </Txt>
+                  ) : null}
+                  <Row gap={space.xs} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
+                    {(d.driver_documents ?? []).map((doc: any) => (
+                      <Pressable key={doc.kind} onPress={() => doc.url && setPreview(doc.url)} accessibilityRole="button" style={styles.doc}>
+                        {doc.url ? <Image source={{ uri: doc.url }} style={styles.docImg} /> : <Icon name="file" size={22} color={colors.muted} />}
+                        <Txt variant="caption">{DOC_LABEL[doc.kind] ?? doc.kind}</Txt>
+                      </Pressable>
+                    ))}
+                    {(d.missing_documents ?? []).map((k: string) => (
+                      <View key={k} style={[styles.doc, styles.docMissing]}>
+                        <Icon name="x-circle" size={20} color={colors.danger} />
+                        <Txt variant="caption" color={colors.danger}>{DOC_LABEL[k] ?? k} missing</Txt>
+                      </View>
+                    ))}
+                  </Row>
+                  <Row gap={space.xs} style={{ marginTop: space.md }}>
+                    <Button title="Reject" variant="secondary" size="sm" full={false} onPress={() => { setRejecting(d); setReason(''); }} />
+                    <Button title="Approve" variant="dark" size="sm" full={false} loading={busy === `a-${d.id}`}
+                      disabled={(d.missing_documents ?? []).length > 0} onPress={() => approve(d)} />
+                  </Row>
+                </Card>
+              );
+            })}
+          </View>
+        )
       )}
 
       {tab === 'bookings' && (
-        <>
-          <SectionHeader title="Hire bookings" />
-          <View style={{ gap: space.sm }}>
-            {MOCK_BOOKINGS.map((b) => (
+        hires.length === 0 ? (
+          <EmptyState icon="clipboard" title="No hire bookings waiting" message="New vehicle hire requests will appear here." />
+        ) : (
+          <View style={{ gap: space.sm, marginTop: space.lg }}>
+            {hires.map((b) => (
               <Card key={b.id}>
                 <Row justify="space-between">
-                  <Txt variant="bodyStrong">{b.rider}</Txt>
-                  <Txt variant="h3">GH₵{b.amount}</Txt>
+                  <Txt variant="bodyStrong">{b.users?.name ?? 'Rider'}</Txt>
+                  <Txt variant="h3">GH₵{Math.round(Number(b.estimated_price ?? 0)).toLocaleString()}</Txt>
                 </Row>
                 <Row gap={space.xs} style={{ marginTop: 4 }}>
-                  <Txt variant="small">{b.from}</Txt>
+                  <Txt variant="small">{(b.pickup_address ?? '').split(',')[0]}</Txt>
                   <Icon name="forward" size={14} color={colors.muted} />
-                  <Txt variant="small">{b.to}</Txt>
-                  <Txt variant="caption">· {b.date}</Txt>
+                  <Txt variant="small">{(b.destination_address ?? '').split(',')[0]}</Txt>
                 </Row>
-                <Row justify="space-between" style={{ marginTop: space.md }}>
-                  <Badge label={b.status} tone={STATUS_TONE[b.status]} />
-                  {b.status === 'pending' ? (
-                    <Row gap={space.xs}>
-                      <Button title="Reject" variant="secondary" size="sm" full={false} onPress={() => Alert.alert('Rejected', `Booking for ${b.rider} rejected (demo).`)} />
-                      <Button title="Approve" variant="dark" size="sm" full={false} onPress={() => Alert.alert('Approved', `Booking for ${b.rider} approved (demo).`)} />
-                    </Row>
-                  ) : null}
+                <Txt variant="caption" style={{ marginTop: 2 }}>
+                  {b.start_date} · {(b.start_time ?? '').slice(0, 5)} · {b.days} {b.days === 1 ? 'day' : 'days'} · {VEHICLE_TYPES.find((v) => v.id === b.vehicle_type)?.name ?? b.vehicle_type} · {b.users?.phone}
+                </Txt>
+                <Row gap={space.xs} style={{ marginTop: space.md }}>
+                  <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => setHire(b, 'cancelled')} />
+                  <Button title="Confirm" variant="dark" size="sm" full={false} loading={busy === `h-${b.id}`} onPress={() => setHire(b, 'confirmed')} />
                 </Row>
               </Card>
             ))}
           </View>
-        </>
+        )
       )}
+
+      {/* Reject reason */}
+      <Modal visible={!!rejecting} transparent animationType="fade" onRequestClose={() => setRejecting(null)}>
+        <Pressable style={styles.overlay} onPress={() => setRejecting(null)}>
+          <Pressable style={styles.dialog}>
+            <Txt variant="h3">Reject {rejecting?.name}?</Txt>
+            <Txt variant="small" style={{ marginTop: 4 }}>The driver will see this reason.</Txt>
+            <TextField placeholder="e.g. Licence photo is blurry, please re-upload" value={reason} onChangeText={setReason} multiline style={{ marginTop: space.md }} />
+            <Row gap={space.xs} style={{ marginTop: space.lg }}>
+              <Button title="Back" variant="secondary" size="md" onPress={() => setRejecting(null)} style={{ flex: 1 }} />
+              <Button title="Reject" variant="danger" size="md" onPress={reject} disabled={reason.trim().length < 5} style={{ flex: 1 }} />
+            </Row>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Document preview */}
+      <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
+        <Pressable style={styles.overlay} onPress={() => setPreview(null)}>
+          {preview ? <Image source={{ uri: preview }} style={styles.previewImg} resizeMode="contain" /> : null}
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm, marginTop: space.lg },
+  doc: {
+    width: 92, height: 92, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt,
+    alignItems: 'center', justifyContent: 'center', gap: 4, overflow: 'hidden',
+  },
+  docImg: { width: '100%', height: 64 },
+  docMissing: { borderStyle: 'dashed', borderColor: colors.danger, backgroundColor: colors.dangerSoft },
+  overlay: { flex: 1, backgroundColor: 'rgba(28,20,16,0.6)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  dialog: { width: '100%', maxWidth: 440, backgroundColor: colors.surface, borderRadius: radius.xl, padding: space.xl, ...shadow.lg },
+  previewImg: { width: '100%', height: '80%', maxWidth: 900 },
 });
