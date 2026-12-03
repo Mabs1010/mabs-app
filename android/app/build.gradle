@@ -95,6 +95,10 @@ android {
         versionCode 1
         versionName "1.0"
 
+        // Google Maps key for react-native-maps. Never commit it: pass
+        // GOOGLE_MAPS_ANDROID_KEY as an env var / EAS secret or a gradle property.
+        manifestPlaceholders = [googleMapsApiKey: findProperty('GOOGLE_MAPS_ANDROID_KEY') ?: (System.getenv('GOOGLE_MAPS_ANDROID_KEY') ?: '')]
+
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
     signingConfigs {
