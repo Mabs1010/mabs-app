@@ -51,6 +51,9 @@ const TABS: Record<string, { label: string; icon: IconName }> = {
   RideHistory: { label: 'Trips', icon: 'clock' },
   Wallet: { label: 'Wallet', icon: 'wallet' },
   Profile: { label: 'Account', icon: 'user' },
+  // driver app
+  DriverHome: { label: 'Drive', icon: 'car' },
+  DriverEarnings: { label: 'Earnings', icon: 'money' },
 };
 
 /** Floating dock — same look on phones and centred (not stretched) on desktop. */
@@ -111,7 +114,7 @@ const TITLES: Record<string, string> = {
   DriverHome: 'Driver', DriverEarnings: 'Earnings', DriverTrip: 'Trip', ScheduleRide: 'Schedule',
   Hire: 'Hire a vehicle', HireConfirm: 'Confirm hire', HireSuccess: 'Booking confirmed',
   RideTracking: 'Your ride', SOS: 'Safety', AdminDashboard: 'Admin', DriverRegister: 'Drive with MABS',
-  OTP: 'Verify', Profile: 'Account', MainTabs: 'Home',
+  OTP: 'Verify', Profile: 'Account', MainTabs: 'Home', DriverTabs: 'Drive',
 };
 
 function AuthStack({ showOnboarding }: { showOnboarding: boolean }) {
@@ -127,6 +130,34 @@ function AuthStack({ showOnboarding }: { showOnboarding: boolean }) {
   );
 }
 
+/** Driver app: its own tabs, no rider booking screens. */
+function DriverTabs() {
+  return (
+    <Tab.Navigator
+      tabBar={(props) => <Dock {...props} />}
+      screenOptions={{ headerShown: false }}
+      sceneContainerStyle={{ backgroundColor: colors.canvas }}>
+      <Tab.Screen name="DriverHome" component={DriverHomeScreen} />
+      <Tab.Screen name="DriverEarnings" component={DriverEarningsScreen} />
+      <Tab.Screen name="RideHistory" component={RideHistoryScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
+    </Tab.Navigator>
+  );
+}
+
+function DriverStack() {
+  return (
+    <Stack.Navigator screenOptions={stackOptions}>
+      <Stack.Screen name="DriverTabs" component={DriverTabs} />
+      <Stack.Screen name="DriverTrip" component={DriverTripScreen} />
+      <Stack.Screen name="Chat" component={ChatScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
+      <Stack.Screen name="SOS" component={SOSScreen} />
+      <Stack.Screen name="Settings" component={SettingsScreen} />
+    </Stack.Navigator>
+  );
+}
+
 function MainStack() {
   return (
     <Stack.Navigator screenOptions={stackOptions}>
@@ -134,9 +165,6 @@ function MainStack() {
       <Stack.Screen name="BookRide" component={BookRideScreen} />
       <Stack.Screen name="MultiStop" component={MultiStopScreen} />
       <Stack.Screen name="AvailableCars" component={AvailableCarsScreen} />
-      <Stack.Screen name="DriverHome" component={DriverHomeScreen} />
-      <Stack.Screen name="DriverEarnings" component={DriverEarningsScreen} />
-      <Stack.Screen name="DriverTrip" component={DriverTripScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="Loyalty" component={LoyaltyScreen} />
       <Stack.Screen name="AdminDashboard" component={AdminDashboardScreen} />
@@ -156,12 +184,13 @@ function MainStack() {
 
 export default function AppNavigator({ initialOnboarded = true }: { initialOnboarded?: boolean }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isDriver = useAuthStore((s) => s.user?.role === 'driver');
   useSocketSession(); // one live connection while signed in with a real account
   return (
     <NavigationContainer
       theme={navTheme}
       documentTitle={{ formatter: (_o, route) => (route?.name ? `${TITLES[route.name] ?? route.name} · MABS` : 'MABS') }}>
-      {isAuthenticated ? <MainStack /> : <AuthStack showOnboarding={!initialOnboarded} />}
+      {!isAuthenticated ? <AuthStack showOnboarding={!initialOnboarded} /> : isDriver ? <DriverStack /> : <MainStack />}
     </NavigationContainer>
   );
 }

@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Pressable, StatusBar, View } from 'react-native';
-import { sendOTP } from '../../services/api';
+import { driverSendOTP, sendOTP } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { normalizeGhanaPhone } from '../../utils/phone';
-import { DEMO_FALLBACKS, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
+import { DEMO_FALLBACKS, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
 import AuthLayout from '../../components/AuthLayout';
 import { Alert, Button, colors, GhanaFlag, Row, space, TextField, Txt } from '../../ui';
 
-export default function LoginScreen({ navigation }: any) {
+export default function LoginScreen({ navigation, route }: any) {
+  const mode: 'rider' | 'driver' = route?.params?.mode === 'driver' ? 'driver' : 'rider';
+  const isDriver = mode === 'driver';
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -21,12 +23,12 @@ export default function LoginScreen({ navigation }: any) {
     setError('');
     setLoading(true);
     try {
-      await sendOTP(e164);
-      navigation.navigate('OTP', { phone: e164 });
+      await (isDriver ? driverSendOTP(e164) : sendOTP(e164));
+      navigation.navigate('OTP', { phone: e164, mode });
     } catch (err: any) {
       if (DEMO_FALLBACKS) {
         // Dev only: backend not reachable, continue so the flow can be tested.
-        navigation.navigate('OTP', { phone: e164 });
+        navigation.navigate('OTP', { phone: e164, mode });
       } else {
         Alert.alert('Could not send code', err?.response?.data?.error ?? 'Check your connection and try again.');
       }
@@ -36,18 +38,25 @@ export default function LoginScreen({ navigation }: any) {
   };
 
   // DEV: skip auth entirely (button is hidden in release builds)
-  const handleDevSkip = () => useAuthStore.getState().setUser(DEV_USER, DEV_TOKEN);
+  const handleDevSkip = () => useAuthStore.getState().setUser(isDriver ? DEV_DRIVER : DEV_USER, DEV_TOKEN);
 
   return (
     <AuthLayout
-      title="Welcome back"
-      subtitle="Enter your phone number and we'll text you a 6-digit code."
+      title={isDriver ? 'Driver sign in' : 'Welcome back'}
+      subtitle={isDriver ? 'Use the phone number on your driver account.' : "Enter your phone number and we'll text you a 6-digit code."}
       onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
       footer={
         <View style={{ gap: space.lg }}>
-          <Pressable onPress={() => navigation.navigate('Register')} hitSlop={8}>
+          <Pressable onPress={() => navigation.navigate(isDriver ? 'DriverRegister' : 'Register')} hitSlop={8}>
             <Txt variant="small" align="center">
-              New to MABS? <Txt variant="smallStrong" color={colors.goldText}>Create an account</Txt>
+              {isDriver ? 'Not a MABS driver yet? ' : 'New to MABS? '}
+              <Txt variant="smallStrong" color={colors.goldText}>{isDriver ? 'Apply to drive' : 'Create an account'}</Txt>
+            </Txt>
+          </Pressable>
+          <Pressable onPress={() => navigation.setParams({ mode: isDriver ? 'rider' : 'driver' })} hitSlop={8}>
+            <Txt variant="small" align="center">
+              {isDriver ? 'Looking for a ride? ' : 'Drive with MABS? '}
+              <Txt variant="smallStrong" color={colors.goldText}>{isDriver ? 'Rider sign in' : 'Driver sign in'}</Txt>
             </Txt>
           </Pressable>
           {DEMO_FALLBACKS ? (

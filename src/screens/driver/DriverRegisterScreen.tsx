@@ -8,6 +8,12 @@ import {
 } from '../../ui';
 import { normalizeGhanaPhone } from '../../utils/phone';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { driverSendOTP, registerDriver } from '../../services/api';
+import { fromApiUser, useAuthStore } from '../../store/authStore';
+
+/** Document photos picked during the application; uploaded once the account exists. */
+export const PENDING_DOCS_KEY = 'pending_driver_docs';
 
 const STEPS = ['About you', 'Your vehicle', 'Documents'];
 
@@ -17,11 +23,14 @@ const DOCS: { field: 'idPhoto' | 'licensePhoto' | 'vehiclePhoto'; label: string;
   { field: 'vehiclePhoto', label: 'Photo of your vehicle', icon: 'car' },
 ];
 
-export default function DriverRegisterScreen({ navigation }: any) {
+export default function DriverRegisterScreen({ navigation, route }: any) {
+  // Arriving from driver sign-in with an unknown number: the phone is already verified.
+  const verifiedPhone: string | undefined = route?.params?.phone;
+  const registrationToken: string | undefined = route?.params?.registrationToken;
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
-    name: '', phone: '', email: '',
+    name: '', phone: verifiedPhone ? verifiedPhone.replace('+233', '') : '', email: '',
     idType: 'ghana_card', idNumber: '',
     licenseNumber: '', vehicleType: 'saloon',
     vehicleMake: '', vehicleModel: '', vehicleYear: '',
@@ -49,7 +58,7 @@ export default function DriverRegisterScreen({ navigation }: any) {
         Alert.alert('Required', 'Please fill in your name, ID number and driver\'s license number.');
         return;
       }
-      if (!normalizeGhanaPhone(form.phone)) {
+      if (!verifiedPhone && !normalizeGhanaPhone(form.phone)) {
         Alert.alert('Invalid Number', 'Enter a valid Ghana phone number, e.g. 024 123 4567');
         return;
       }
@@ -77,21 +86,46 @@ export default function DriverRegisterScreen({ navigation }: any) {
   // upload of the documents. Until then, release builds must not pretend the
   // application was received.
   const handleSubmit = async () => {
-    if (!DEMO_FALLBACKS) {
-      Alert.alert(
-        'Coming soon',
-        'In-app driver sign-up is not live yet. Please contact MABS support to register as a driver.',
-      );
-      return;
-    }
+    const phone = verifiedPhone ?? normalizeGhanaPhone(form.phone);
+    if (!phone) { Alert.alert('Check your number', 'Enter a valid Ghana phone number.'); return; }
+    const details = {
+      name: form.name.trim(),
+      email: form.email.trim() || undefined,
+      idType: form.idType,
+      idNumber: form.idNumber.trim().toUpperCase(),
+      licenseNumber: form.licenseNumber.trim().toUpperCase(),
+      vehicle: {
+        vehicleType: form.vehicleType,
+        make: form.vehicleMake.trim(),
+        model: form.vehicleModel.trim(),
+        year: parseInt(form.vehicleYear, 10),
+        color: form.vehicleColor.trim(),
+        plateNumber: form.plateNumber.trim().toUpperCase(),
+      },
+    };
+    // Keep the document photos so they can be uploaded right after sign-up.
+    await AsyncStorage.setItem(PENDING_DOCS_KEY, JSON.stringify({
+      id_document: form.idPhoto, license: form.licensePhoto, vehicle_photo: form.vehiclePhoto,
+    })).catch(() => {});
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1500));
-    setLoading(false);
-    Alert.alert(
-      'Application submitted (demo)',
-      'Your driver application is under review. We\'ll notify you within 24 hours.',
-      [{ text: 'OK', onPress: () => navigation.navigate('Welcome') }]
-    );
+    try {
+      if (registrationToken && verifiedPhone) {
+        const reg = await registerDriver({ ...details, phone, registrationToken });
+        await useAuthStore.getState().setUser(fromApiUser(reg.data.driver, 'driver'), reg.data.token);
+      } else {
+        await driverSendOTP(phone);
+        navigation.navigate('OTP', { phone, mode: 'driver', pendingDriverRegistration: details });
+      }
+    } catch (err: any) {
+      if (!err?.response && DEMO_FALLBACKS) {
+        Alert.alert('Application submitted (demo)', "The backend isn't running, so nothing was saved.",
+          [{ text: 'OK', onPress: () => navigation.navigate('Welcome') }]);
+      } else {
+        Alert.alert("Couldn't submit your application", err?.response?.data?.error ?? 'Check your connection and try again.');
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -106,7 +140,7 @@ export default function DriverRegisterScreen({ navigation }: any) {
       {step === 0 && (
         <View style={styles.form}>
           <TextField label="Full name" placeholder="e.g. Kofi Asante" value={form.name} onChangeText={(v) => update('name', v)} />
-          <TextField label="Phone number" placeholder="24 123 4567" keyboardType="phone-pad" value={form.phone} onChangeText={(v) => update('phone', v)}
+          <TextField label="Phone number" placeholder="24 123 4567" keyboardType="phone-pad" value={form.phone} onChangeText={(v) => update('phone', v)} editable={!verifiedPhone}
             prefix={<Row gap={6}><GhanaFlag width={20} /><Txt variant="bodyStrong">+233</Txt></Row>} />
           <TextField label="Email (optional)" placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={(v) => update('email', v)} />
           <View style={{ gap: 6 }}>

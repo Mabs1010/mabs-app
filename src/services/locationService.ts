@@ -38,3 +38,11 @@ export const watchLocation = (
     sub?.remove();
   };
 };
+
+let warned = false;
+/** Shows the "location needed" message at most once per app session. */
+export const warnLocationOnce = (show: () => void) => {
+  if (warned) return;
+  warned = true;
+  show();
+};

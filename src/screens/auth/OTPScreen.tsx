@@ -2,14 +2,16 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import AuthLayout from '../../components/AuthLayout';
 import { Alert, Button, colors, fonts, radius, space, Txt } from '../../ui';
-import { verifyOTP, sendOTP, registerUser } from '../../services/api';
+import { verifyOTP, sendOTP, registerUser, driverVerifyOTP, driverSendOTP, registerDriver } from '../../services/api';
 import { useAuthStore, fromApiUser } from '../../store/authStore';
-import { DEMO_FALLBACKS, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
+import { DEMO_FALLBACKS, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
 
 export default function OTPScreen({ route, navigation }: any) {
   // pendingRegistration is set when the user came from the Register screen:
   // the account is created only after the phone number is verified.
-  const { phone, pendingRegistration } = route.params ?? { phone: '' };
+  // mode 'driver' uses the driver endpoints; pendingDriverRegistration comes from the driver application form.
+  const { phone, pendingRegistration, pendingDriverRegistration } = route.params ?? { phone: '' };
+  const isDriver = route.params?.mode === 'driver' || !!pendingDriverRegistration;
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(30);
@@ -57,6 +59,27 @@ export default function OTPScreen({ route, navigation }: any) {
     }
     setLoading(true);
     try {
+      if (isDriver) {
+        const res = await driverVerifyOTP(phone, code);
+        if (!mounted.current) return;
+        if (res.data.token && res.data.driver) {
+          await setUser(fromApiUser(res.data.driver, 'driver'), res.data.token);
+          return;
+        }
+        if (res.data.newDriver) {
+          const { registrationToken } = res.data;
+          if (pendingDriverRegistration) {
+            const reg = await registerDriver({ ...pendingDriverRegistration, phone, registrationToken });
+            await setUser(fromApiUser(reg.data.driver, 'driver'), reg.data.token);
+          } else {
+            navigation.replace('DriverRegister', { phone, registrationToken });
+          }
+          return;
+        }
+        Alert.alert('Verification failed', 'Unexpected response from server. Please try again.');
+        return;
+      }
+
       const res = await verifyOTP(phone, code);
       if (!mounted.current) return;
 
@@ -64,7 +87,7 @@ export default function OTPScreen({ route, navigation }: any) {
       // the main app by itself (the old navigation.reset('MainTabs') targeted a
       // route the auth stack doesn't have).
       if (res.data.token && res.data.user) {
-        await setUser(fromApiUser(res.data.user), res.data.token);
+        await setUser(fromApiUser(res.data.user, 'rider'), res.data.token);
         return;
       }
 
@@ -73,7 +96,7 @@ export default function OTPScreen({ route, navigation }: any) {
         const { registrationToken } = res.data;
         if (pendingRegistration) {
           const reg = await registerUser({ ...pendingRegistration, phone, registrationToken });
-          await setUser(fromApiUser(reg.data.user), reg.data.token);
+          await setUser(fromApiUser(reg.data.user, 'rider'), reg.data.token);
         } else {
           navigation.replace('Register', { phone, registrationToken });
         }
@@ -84,7 +107,7 @@ export default function OTPScreen({ route, navigation }: any) {
       if (!mounted.current) return;
       if (!err?.response && DEMO_FALLBACKS) {
         // Dev only: backend unreachable — log in with the mock rider.
-        await setUser({ ...DEV_USER, phone }, DEV_TOKEN);
+        await setUser({ ...(isDriver ? DEV_DRIVER : DEV_USER), phone }, DEV_TOKEN);
         return;
       }
       // Previously ANY error (including a wrong code) logged the user in as a
@@ -100,7 +123,7 @@ export default function OTPScreen({ route, navigation }: any) {
     setOtp(['', '', '', '', '', '']);
     inputs.current[0]?.focus();
     try {
-      await sendOTP(phone); // previously the code was never actually re-sent
+      await (isDriver ? driverSendOTP(phone) : sendOTP(phone));
       Alert.alert('Code Resent', `A new code was sent to ${phone}`);
     } catch (err: any) {
       Alert.alert('Could not resend code', err?.response?.data?.error ?? 'Please try again shortly.');
@@ -118,7 +141,7 @@ export default function OTPScreen({ route, navigation }: any) {
   return (
     <AuthLayout
       title="Enter the code"
-      step={pendingRegistration ? 'Step 2 of 2' : undefined}
+      step={pendingRegistration || pendingDriverRegistration ? 'Last step' : undefined}
       subtitle={
         <Txt variant="body" color={colors.inkSoft}>
           We sent a 6-digit code to <Txt variant="bodyStrong">{phone || 'your phone'}</Txt>

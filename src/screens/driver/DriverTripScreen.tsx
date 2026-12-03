@@ -5,7 +5,7 @@ import { SafeMapView, SafeMarker, SafePolyline } from '../../components/MapViewW
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { completeTrip, markArrived, startTrip } from '../../services/api';
 import { joinRide, leaveRide, sendDriverLocation, tokenRole, useSocketEvent } from '../../services/socket';
-import { requestLocationPermission, watchLocation } from '../../services/locationService';
+import { requestLocationPermission, warnLocationOnce, watchLocation } from '../../services/locationService';
 import { routeBetween } from '../../services/geo';
 import { haversineKm } from '../../utils/pricing';
 import { Alert, Button, colors, Icon, IconButton, radius, Row, shadow, space, Txt, useResponsive } from '../../ui';
@@ -44,7 +44,7 @@ export default function DriverTripScreen({ route, navigation }: any) {
     joinRide(rideId);
     let stop: (() => void) | null = null;
     requestLocationPermission().then((ok) => {
-      if (!ok) { Alert.alert('Location needed', 'The rider needs to see where you are. Allow location access.'); return; }
+      if (!ok) { warnLocationOnce(() => Alert.alert('Location needed', 'The rider needs to see where you are. Allow location access.')); return; }
       stop = watchLocation((c: any) => {
         setMe({ latitude: c.latitude, longitude: c.longitude, heading: c.heading });
         if (Date.now() - lastSent.current < 3000) return;
@@ -59,7 +59,7 @@ export default function DriverTripScreen({ route, navigation }: any) {
   useSocketEvent('ride_cancelled', ({ rideId: id }) => {
     if (id !== rideId) return;
     leaveRide(id);
-    Alert.alert('Ride cancelled', 'The rider cancelled this trip.', [{ text: 'OK', onPress: () => navigation.navigate('DriverHome') }]);
+    Alert.alert('Ride cancelled', 'The rider cancelled this trip.', [{ text: 'OK', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }) }]);
   }, live);
 
   // Route to the next stop; refresh after moving ~300 m.
@@ -95,8 +95,8 @@ export default function DriverTripScreen({ route, navigation }: any) {
       if (!res) return;
       if (rideId) leaveRide(rideId);
       const earned = res?.data?.driverEarning ?? request?.price ?? 0;
-      Alert.alert('Trip complete', `Nice work. You earned GH₵${earned}.`, [
-        { text: 'Done', onPress: () => navigation.navigate('DriverHome') },
+      Alert.alert('Trip complete', `Nice work. You earned GH₵${Number(earned).toFixed(2)}.`, [
+        { text: 'Done', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }) },
       ]);
     }
   };
