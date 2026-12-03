@@ -22,7 +22,7 @@ export default function RegisterScreen({ navigation, route }: any) {
   const [form, setForm] = useState({
     name: '',
     phone: verifiedPhone ? verifiedPhone.replace(/^\+233/, '') : '',
-    email: '', idType: 'ghana_card', idNumber: '',
+    email: '', idType: 'ghana_card', idNumber: '', referralCode: '',
   });
   const [loading, setLoading] = useState(false);
   const setUser = useAuthStore((s) => s.setUser);
@@ -44,6 +44,7 @@ export default function RegisterScreen({ navigation, route }: any) {
       email: form.email.trim() || undefined,
       idType: form.idType,
       idNumber: form.idNumber.trim().toUpperCase(),
+      referralCode: form.referralCode.trim().toUpperCase() || undefined,
     };
     setLoading(true);
     try {
@@ -101,6 +102,14 @@ export default function RegisterScreen({ navigation, route }: any) {
         autoCapitalize="characters"
         value={form.idNumber}
         onChangeText={(v) => update('idNumber', v)}
+      />
+      <TextField
+        label="Referral code (optional)"
+        placeholder="e.g. MABSKOF1234"
+        autoCapitalize="characters"
+        value={form.referralCode}
+        onChangeText={(v) => update('referralCode', v)}
+        hint="Got a code from a friend? You both get GH₵10 after your first ride."
       />
       <Button title={verifiedPhone ? 'Create account' : 'Continue'} iconRight="forward" onPress={handleRegister} loading={loading} />
     </AuthLayout>

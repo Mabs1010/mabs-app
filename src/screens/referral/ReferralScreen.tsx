@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 import { useAuthStore } from '../../store/authStore';
+import { getReferrals } from '../../services/api';
+import { isLiveSession } from '../../services/socket';
 import { AppBar, Button, Card, colors, IconTile, radius, Row, Screen, SectionHeader, space, Stat, Txt } from '../../ui';
 
 const STEPS = [
@@ -11,12 +13,17 @@ const STEPS = [
 
 export default function ReferralScreen({ navigation }: any) {
   const user = useAuthStore((s) => s.user);
-  const referralCode = `MABS${user?.id?.slice(0, 6).toUpperCase() ?? 'GHANA'}`;
+  const [stats, setStats] = useState<{ code: string | null; joined: number; earned: number } | null>(null);
+  useEffect(() => {
+    if (!isLiveSession()) return;
+    getReferrals().then((r) => setStats(r.data)).catch(() => {});
+  }, []);
+  const referralCode = stats?.code ?? user?.referralCode ?? `MABS${user?.id?.slice(0, 6).toUpperCase() ?? 'GHANA'}`;
 
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Ride with me on MABS. Use my code ${referralCode} for GH₵10 off your first ride: https://mabsgh.com/app`,
+        message: `Join me on MABS. Sign up with my code ${referralCode} and we both get GH₵10 after your first ride: https://mabsgh.com/app`,
       });
     } catch { /* share sheet dismissed or unsupported */ }
   };
@@ -40,8 +47,8 @@ export default function ReferralScreen({ navigation }: any) {
       </Card>
 
       <Row gap={space.xs} align="stretch" style={{ marginTop: space.lg }}>
-        <Stat label="Friends joined" value="0" />
-        <Stat label="Earned" value="GH₵0" />
+        <Stat label="Friends joined" value={String(stats?.joined ?? 0)} />
+        <Stat label="Earned" value={`GH₵${stats?.earned ?? 0}`} />
       </Row>
 
       <SectionHeader title="How it works" />

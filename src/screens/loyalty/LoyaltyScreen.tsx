@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useLoyaltyStore, POINTS_TO_CEDI } from '../../store/loyaltyStore';
+import { useLoyaltyStore, Reward } from '../../store/loyaltyStore';
 import {
   Alert, AppBar, Button, Card, colors, Icon, IconName, IconTile, ListGroup, ListItem, radius, Row, Screen,
   SectionHeader, space, Txt, useResponsive,
@@ -15,13 +15,6 @@ const TIERS: Record<Tier, { icon: IconName; color: string; next?: Tier; at: numb
   Platinum: { icon: 'gem', color: '#D9E4EC', at: 5000 },
 };
 
-const REWARDS: { id: string; title: string; points: number; icon: IconName }[] = [
-  { id: 'r1', title: 'GH₵5 off a ride', points: 100, icon: 'ticket' },
-  { id: 'r2', title: 'GH₵10 off a ride', points: 200, icon: 'ticket' },
-  { id: 'r3', title: 'Free short ride', points: 500, icon: 'car' },
-  { id: 'r4', title: 'GH₵50 wallet credit', points: 1000, icon: 'wallet' },
-  { id: 'r5', title: 'Free intercity ride', points: 2000, icon: 'route' },
-];
 
 const EARN: { icon: IconName; label: string; pts: string }[] = [
   { icon: 'car', label: 'Complete a ride', pts: '1 pt per GH₵1' },
@@ -32,20 +25,29 @@ const EARN: { icon: IconName; label: string; pts: string }[] = [
 
 export default function LoyaltyScreen({ navigation }: any) {
   const { isTablet } = useResponsive();
-  const { points, totalEarned, tier, redeemPoints, loadPoints } = useLoyaltyStore();
+  const { points, totalEarned, tier, nextTier, rewards: rewardList, redeem, loadPoints } = useLoyaltyStore();
+  const [busy, setBusy] = React.useState<string | null>(null);
   useEffect(() => { loadPoints(); }, []);
 
   const t = TIERS[tier as Tier];
-  const progress = t.next ? Math.min(points / t.at, 1) : 1;
+  const progress = nextTier ? Math.min(totalEarned / nextTier.at, 1) : 1;
 
-  const handleRedeem = (reward: typeof REWARDS[number]) => {
+  const handleRedeem = (reward: Reward) => {
     if (points < reward.points) {
       Alert.alert('Not enough points yet', `You need ${reward.points - points} more points for this reward.`);
       return;
     }
     Alert.alert('Redeem reward?', `Use ${reward.points} points for "${reward.title}".`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Redeem', onPress: () => { redeemPoints(reward.points); Alert.alert('Reward redeemed', `${reward.title} has been added to your account.`); } },
+      {
+        text: 'Redeem', onPress: async () => {
+          setBusy(reward.id);
+          const err = await redeem(reward.id);
+          setBusy(null);
+          if (err) Alert.alert("Couldn't redeem", err);
+          else Alert.alert('Reward redeemed', `${reward.title} was added to your wallet.`);
+        },
+      },
     ]);
   };
 
@@ -57,15 +59,15 @@ export default function LoyaltyScreen({ navigation }: any) {
           <Icon name={t.icon} size={14} color={t.color} />
           <Txt variant="smallStrong" color={colors.onDark}>{tier} member</Txt>
         </Row>
-        <Txt variant="caption" color={colors.onDarkMuted}>≈ GH₵{((points / POINTS_TO_CEDI) * 5).toFixed(2)}</Txt>
+        <Txt variant="caption" color={colors.onDarkMuted}>≈ GH₵{((points / 100) * 5).toFixed(2)}</Txt>
       </Row>
       <Txt variant="display" color={colors.onDark} style={{ marginTop: space.lg, fontSize: 44, lineHeight: 50 }}>{points.toLocaleString()}</Txt>
       <Txt variant="small" color={colors.onDarkSoft}>points available · {totalEarned.toLocaleString()} earned all time</Txt>
-      {t.next ? (
+      {nextTier ? (
         <View style={{ marginTop: space.lg }}>
           <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>
           <Txt variant="caption" color={colors.onDarkSoft} style={{ marginTop: space.xs }}>
-            {Math.max(0, t.at - points).toLocaleString()} points to {t.next}
+            {Math.max(0, nextTier.at - totalEarned).toLocaleString()} more lifetime points to {nextTier.name}
           </Txt>
         </View>
       ) : null}
@@ -76,17 +78,17 @@ export default function LoyaltyScreen({ navigation }: any) {
     <>
       <SectionHeader title="Rewards" />
       <View style={{ gap: space.xs }}>
-        {REWARDS.map((r) => {
+        {rewardList.map((r) => {
           const can = points >= r.points;
           return (
             <Card key={r.id} padded={false} style={styles.reward}>
-              <IconTile icon={r.icon} tone={can ? 'gold' : 'neutral'} />
+              <IconTile icon="wallet" tone={can ? 'gold' : 'neutral'} />
               <View style={{ flex: 1 }}>
                 <Txt variant="bodyStrong">{r.title}</Txt>
                 <Txt variant="caption">{r.points.toLocaleString()} points</Txt>
               </View>
               <Button title={can ? 'Redeem' : `${r.points - points} to go`} size="sm" full={false}
-                variant={can ? 'dark' : 'secondary'} disabled={!can} onPress={() => handleRedeem(r)} />
+                variant={can ? 'dark' : 'secondary'} disabled={!can} loading={busy === r.id} onPress={() => handleRedeem(r)} />
             </Card>
           );
         })}

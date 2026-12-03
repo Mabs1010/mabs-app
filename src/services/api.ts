@@ -48,7 +48,7 @@ export const verifyOTP = (phone: string, otp: string) =>
 // proves the phone was verified before the account is created.
 export const registerUser = (data: {
   name: string; phone: string; email?: string;
-  idType: string; idNumber: string; registrationToken: string;
+  idType: string; idNumber: string; registrationToken: string; referralCode?: string;
 }) => api.post('/auth/register', data);
 
 export const getMe = () => api.get('/auth/me');
@@ -154,6 +154,11 @@ export const getDriverEarnings = () => api.get('/drivers/earnings');
 // ── Notifications ───────────────────────────────────────────
 export const getNotifications = () => api.get('/notifications');
 export const markNotificationsRead = (id?: string) => api.post('/notifications/read', id ? { id } : {});
+
+// ── Loyalty & referrals ─────────────────────────────────────
+export const getLoyalty = () => api.get('/loyalty');
+export const redeemReward = (rewardId: string) => api.post('/loyalty/redeem', { rewardId });
+export const getReferrals = () => api.get('/referrals');
 
 // ── Payments ────────────────────────────────────────────────
 export const topUpWallet = (amount: number, phone: string, provider: string) =>
