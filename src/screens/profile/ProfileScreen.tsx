@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { useAuthStore } from '../../store/authStore';
+import { fromApiUser, useAuthStore } from '../../store/authStore';
+import { savePlace, updateProfile } from '../../services/api';
+import { isLiveSession } from '../../services/socket';
+import PlacePicker, { PickedPlace } from '../../components/PlacePicker';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
@@ -17,18 +20,43 @@ export default function ProfileScreen({ navigation }: any) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
-  const [homeAddr, setHomeAddr] = useState('');
-  const [workAddr, setWorkAddr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState<'home' | 'work' | null>(null);
+  const live = isLiveSession();
 
   useEffect(() => {
     setName(user?.name ?? '');
     setEmail(user?.email ?? '');
   }, [user]);
 
-  const handleSave = () => {
+  // Saved to the server for real accounts (it used to change only this phone).
+  const handleSave = async () => {
     if (!name.trim()) { Alert.alert('Name required', 'Please enter your name.'); return; }
-    updateUser({ name: name.trim(), email: email.trim() });
-    setEditing(false);
+    if (!live) { updateUser({ name: name.trim(), email: email.trim() }); setEditing(false); return; }
+    setSaving(true);
+    try {
+      const res = await updateProfile({ name: name.trim(), email: email.trim() });
+      const raw = res.data.user ?? res.data.driver;
+      updateUser(fromApiUser(raw, user?.role));
+      setEditing(false);
+    } catch (err: any) {
+      Alert.alert("Couldn't save", err?.response?.data?.error ?? 'Check your connection and try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setPlace = async (label: 'home' | 'work', p: PickedPlace | null) => {
+    setPicking(null);
+    const local = { ...(user?.savedPlaces ?? {}) };
+    if (p) local[label] = { address: p.address, latitude: p.latitude, longitude: p.longitude }; else delete local[label];
+    if (!live) { updateUser({ savedPlaces: local }); return; }
+    try {
+      const res = await savePlace(label, p ? { address: p.address, lat: p.latitude, lng: p.longitude } : null);
+      updateUser({ savedPlaces: fromApiUser(res.data.user).savedPlaces });
+    } catch (err: any) {
+      Alert.alert("Couldn't save place", err?.response?.data?.error ?? 'Check your connection and try again.');
+    }
   };
 
   const handlePickPhoto = async () => {
@@ -94,7 +122,7 @@ export default function ProfileScreen({ navigation }: any) {
           <View style={{ gap: space.md }}>
             <TextField label="Full name" value={name} onChangeText={setName} />
             <TextField label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@email.com" />
-            <Button title="Save changes" size="md" onPress={handleSave} />
+            <Button title="Save changes" size="md" onPress={handleSave} loading={saving} />
           </View>
         ) : (
           <View style={{ gap: space.md }}>
@@ -132,12 +160,30 @@ export default function ProfileScreen({ navigation }: any) {
       ) : null}
 
       {isDriver ? null : <SectionHeader title="Saved places" />}
-      {isDriver ? null : <Card style={{ gap: space.md }}>
-        <TextField placeholder="Add home address" value={homeAddr} onChangeText={setHomeAddr}
-          prefix={<Icon name="home" size={18} color={colors.goldText} />} />
-        <TextField placeholder="Add work address" value={workAddr} onChangeText={setWorkAddr}
-          prefix={<Icon name="work" size={18} color={colors.goldText} />} />
-      </Card>}
+      {isDriver ? null : (
+        <ListGroup>
+          {(['home', 'work'] as const).map((k) => {
+            const p = user?.savedPlaces?.[k];
+            return (
+              <ListItem
+                key={k}
+                icon={k}
+                tone="gold"
+                title={k === 'home' ? 'Home' : 'Work'}
+                subtitle={p?.address ?? (k === 'home' ? 'Add your home address' : 'Add your work address')}
+                onPress={() => setPicking(k)}
+                right={p ? <Button title="Remove" variant="ghost" size="sm" full={false} onPress={() => setPlace(k, null)} /> : undefined}
+              />
+            );
+          })}
+        </ListGroup>
+      )}
+      <PlacePicker
+        visible={!!picking}
+        title={picking === 'work' ? 'Set work address' : 'Set home address'}
+        onClose={() => setPicking(null)}
+        onPick={(p) => picking && setPlace(picking, p)}
+      />
     </>
   );
 

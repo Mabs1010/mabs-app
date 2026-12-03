@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
-import { getRideHistory } from '../../services/api';
+import { cancelHireBooking, getHireBookings, getRideHistory } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
+import { isLiveSession } from '../../services/socket';
+import { VEHICLE_TYPES } from '../../utils/constants';
 import { MOCK_RIDE_HISTORY } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
-  AppBar, Badge, Button, Card, colors, EmptyState, Row, Screen, Segmented, space, Stars, Stat, Txt, useResponsive,
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, Row, Screen, Segmented, space, Stars, Stat, Txt, useResponsive,
 } from '../../ui';
 
 type HistoryRide = typeof MOCK_RIDE_HISTORY[number];
@@ -69,7 +72,90 @@ function RideCard({ item, onRebook }: { item: HistoryRide; onRebook: () => void 
   );
 }
 
+interface HireItem {
+  id: string; from: string; to: string; vehicleType: string; startDate: string; startTime: string;
+  days: number; tripMode: string; price: number; status: string;
+}
+
+const fromApiHire = (b: any): HireItem => ({
+  id: b.id,
+  from: (b.pickup_address ?? '').split(',')[0] || '—',
+  to: (b.destination_address ?? b.dest_address ?? '').split(',')[0] || '—',
+  vehicleType: b.vehicle_type,
+  startDate: b.start_date,
+  startTime: (b.start_time ?? '').slice(0, 5),
+  days: Number(b.days ?? 1),
+  tripMode: b.trip_mode ?? 'short',
+  price: Number(b.final_price ?? b.estimated_price ?? 0),
+  status: b.status ?? 'pending',
+});
+
+const DEMO_HIRES: HireItem[] = [
+  { id: 'hb1', from: 'Accra', to: 'Kumasi', vehicleType: 'suv', startDate: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10), startTime: '07:00', days: 2, tripMode: 'long', price: 1100, status: 'confirmed' },
+  { id: 'hb2', from: 'Accra', to: 'Cape Coast', vehicleType: 'minivan', startDate: new Date(Date.now() - 12 * 86400e3).toISOString().slice(0, 10), startTime: '06:30', days: 1, tripMode: 'short', price: 650, status: 'completed' },
+];
+
+const HIRE_STATUS: Record<string, { label: string; tone: 'success' | 'danger' | 'info' | 'warning' | 'neutral' }> = {
+  pending: { label: 'Awaiting driver', tone: 'warning' },
+  confirmed: { label: 'Confirmed', tone: 'success' },
+  in_progress: { label: 'On the road', tone: 'info' },
+  completed: { label: 'Completed', tone: 'neutral' },
+  cancelled: { label: 'Cancelled', tone: 'danger' },
+};
+
+function HireCard({ item, onCancel }: { item: HireItem; onCancel: () => void }) {
+  const st = HIRE_STATUS[item.status] ?? { label: item.status, tone: 'neutral' as const };
+  const vt = VEHICLE_TYPES.find((v) => v.id === item.vehicleType);
+  const date = item.startDate ? new Date(item.startDate).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const cancellable = item.status === 'pending' || item.status === 'confirmed';
+  return (
+    <Card>
+      <Row justify="space-between" align="flex-start">
+        <Txt variant="caption">{date}{item.startTime ? ` · ${item.startTime}` : ''}</Txt>
+        <Badge label={st.label} tone={st.tone} />
+      </Row>
+      <Row gap={space.xs} style={{ marginTop: space.md }}>
+        <Txt variant="h3" style={{ flexShrink: 1 }} numberOfLines={1}>{item.from}</Txt>
+        <Icon name="forward" size={16} color={colors.muted} />
+        <Txt variant="h3" style={{ flexShrink: 1 }} numberOfLines={1}>{item.to}</Txt>
+      </Row>
+      <Txt variant="small" style={{ marginTop: 2 }}>
+        {vt?.name ?? item.vehicleType} · {item.tripMode === 'long' ? `${item.days} ${item.days === 1 ? 'day' : 'days'}` : 'Same-day'}
+      </Txt>
+      <Row justify="space-between" style={styles.footer}>
+        <Txt variant="h3">GH₵{Math.round(item.price).toLocaleString()}</Txt>
+        {cancellable ? <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={onCancel} /> : null}
+      </Row>
+    </Card>
+  );
+}
+
 export default function RideHistoryScreen({ navigation }: any) {
+  const isDriver = useAuthStore((s) => s.user?.role === 'driver');
+  const [tab, setTab] = useState<'rides' | 'hire'>('rides');
+  const [hires, setHires] = useState<HireItem[]>(DEMO_FALLBACKS && !isLiveSession() ? DEMO_HIRES : []);
+  const loadHires = () =>
+    getHireBookings()
+      .then((res) => setHires((res.data?.bookings ?? []).map(fromApiHire)))
+      .catch(() => { /* keep current */ });
+  useEffect(() => { if (tab === 'hire' && isLiveSession()) loadHires(); }, [tab]);
+
+  const cancelHire = (h: HireItem) => {
+    Alert.alert('Cancel this hire?', `${h.from} to ${h.to}`, [
+      { text: 'Keep booking', style: 'cancel' },
+      {
+        text: 'Cancel hire', style: 'destructive', onPress: async () => {
+          if (isLiveSession()) {
+            try { await cancelHireBooking(h.id); } catch (err: any) {
+              Alert.alert("Couldn't cancel", err?.response?.data?.error ?? 'Please try again.'); return;
+            }
+          }
+          setHires((p) => p.map((x) => (x.id === h.id ? { ...x, status: 'cancelled' } : x)));
+        },
+      },
+    ]);
+  };
+
   const { isTablet } = useResponsive();
   const [rides, setRides] = useState<HistoryRide[]>(DEMO_FALLBACKS ? MOCK_RIDE_HISTORY : []);
   const [filter, setFilter] = useState<'all' | 'completed' | 'cancelled'>('all');
@@ -92,7 +178,25 @@ export default function RideHistoryScreen({ navigation }: any) {
     <Screen
       tabBarSpace
       header={<AppBar title="Your trips" large />}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await (tab === 'hire' ? loadHires() : load()); setRefreshing(false); }} tintColor={colors.gold} />}>
+      {!isDriver ? (
+        <View style={{ marginBottom: space.lg }}>
+          <Segmented options={[{ value: 'rides', label: 'Rides' }, { value: 'hire', label: 'Vehicle hire' }]} value={tab} onChange={setTab} />
+        </View>
+      ) : null}
+      {tab === 'hire' ? (
+        hires.length ? (
+          <View style={[{ gap: space.sm }, isTablet && styles.grid]}>
+            {hires.map((h) => (
+              <View key={h.id} style={isTablet ? { width: '48.5%' } : undefined}>
+                <HireCard item={h} onCancel={() => cancelHire(h)} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <EmptyState icon="route" title="No hire bookings" message="Book a vehicle for intercity or multi-day trips." action="Hire a vehicle" onAction={() => navigation.navigate('Hire')} />
+        )
+      ) : (<>
       <Row gap={space.xs} align="stretch">
         <Stat label="Trips" value={String(completed.length)} />
         <Stat label="Spent" value={`GH₵${totalSpent}`} />
@@ -124,6 +228,7 @@ export default function RideHistoryScreen({ navigation }: any) {
           ))}
         </View>
       )}
+      </>)}
     </Screen>
   );
 }

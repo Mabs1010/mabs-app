@@ -23,7 +23,10 @@ export interface User {
   applicationStatus?: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string | null;
   vehicles?: DriverVehicle[];
+  savedPlaces?: { home?: SavedPlace; work?: SavedPlace };
 }
+
+export interface SavedPlace { address: string; latitude: number; longitude: number }
 
 export interface DriverVehicle {
   id: string;
@@ -58,6 +61,9 @@ export const fromApiUser = (raw: any, role?: 'rider' | 'driver'): User => ({
   licenseNumber: raw.licenseNumber ?? raw.license_number ?? undefined,
   applicationStatus: raw.applicationStatus ?? raw.application_status ?? undefined,
   rejectionReason: raw.rejectionReason ?? raw.rejection_reason ?? null,
+  savedPlaces: Object.fromEntries(Object.entries(raw.savedPlaces ?? raw.saved_places ?? {}).map(([k, p]: [string, any]) => [
+    k, { address: p.address, latitude: Number(p.latitude ?? p.lat), longitude: Number(p.longitude ?? p.lng) },
+  ])),
   vehicles: (raw.vehicles ?? []).map((v: any) => ({
     id: v.id,
     vehicleType: v.vehicleType ?? v.vehicle_type,
