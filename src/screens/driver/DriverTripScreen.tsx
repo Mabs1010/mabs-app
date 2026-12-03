@@ -129,6 +129,9 @@ export default function DriverTripScreen({ route, navigation }: any) {
 
       <View style={[styles.back, { top: insets.top + space.sm }]}>
         <IconButton icon="back" onPress={() => navigation.goBack()} accessibilityLabel="Go back" />
+        <View style={{ marginTop: space.xs }}>
+          <IconButton icon="shield" color={colors.danger} onPress={() => navigation.navigate('SOS', { rideId })} accessibilityLabel="Safety and SOS" />
+        </View>
       </View>
       {target ? (
         <View style={[styles.navBtn, { top: insets.top + space.sm }]}>
