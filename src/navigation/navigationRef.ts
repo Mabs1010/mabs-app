@@ -16,7 +16,15 @@ export function openFromNotification(data: NotificationData = {}) {
     switch (data.screen) {
       case 'RideTracking':
         if (!isDriver && data.rideId && data.rideId === activeRide) nav.navigate('RideTracking');
-        else nav.navigate(isDriver ? 'DriverTabs' : 'MainTabs', { screen: isDriver ? 'DriverHome' : 'RideHistory' });
+        else if (!isDriver && data.rideId) {
+          // e.g. a scheduled ride that was just dispatched: load it, else show Trips
+          import('../services/rides').then(({ resumeRide }) => resumeRide(data.rideId!)).then((ok) => {
+            if (!ok) nav.navigate('MainTabs', { screen: 'RideHistory' });
+          });
+        } else nav.navigate(isDriver ? 'DriverTabs' : 'MainTabs', { screen: isDriver ? 'DriverHome' : 'RideHistory' });
+        break;
+      case 'RideHistory':
+        nav.navigate(isDriver ? 'DriverTabs' : 'MainTabs', { screen: 'RideHistory' });
         break;
       case 'Chat':
         nav.navigate('Chat', data.rideId ? { rideId: data.rideId } : undefined);

@@ -4,6 +4,7 @@ import { MOCK_TRANSACTIONS } from '../../utils/mockData';
 import { getWallet, topUpWallet } from '../../services/api';
 import { normalizeGhanaPhone } from '../../utils/phone';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { isLiveSession } from '../../services/socket';
 import {
   Alert, AppBar, Button, Chip, colors, EmptyState, GhanaFlag, IconButton, IconTile, ListGroup, ListItem, LogoMark,
   radius, RadioRow, Row, Screen, SectionHeader, shadow, space, TextField, Txt, useResponsive,
@@ -37,8 +38,9 @@ function ProviderMark({ p, size = 32 }: { p: typeof MOMO_PROVIDERS[number]; size
 
 export default function WalletScreen({ navigation }: any) {
   const { isTablet } = useResponsive();
-  const [balance, setBalance] = useState(DEMO_FALLBACKS ? 145.5 : 0);
-  const [transactions, setTransactions] = useState<WalletTx[]>(DEMO_FALLBACKS ? MOCK_TRANSACTIONS : []);
+  const demo = DEMO_FALLBACKS && !isLiveSession();
+  const [balance, setBalance] = useState(demo ? 145.5 : 0);
+  const [transactions, setTransactions] = useState<WalletTx[]>(demo ? MOCK_TRANSACTIONS : []);
   const [topupOpen, setTopupOpen] = useState(false);
   const [topupLoading, setTopupLoading] = useState(false);
   const [provider, setProvider] = useState('mtn');

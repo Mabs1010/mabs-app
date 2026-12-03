@@ -86,7 +86,11 @@ export const requestRide = (data: {
   destLat: number; destLng: number; destAddress: string;
   vehicleType: string; paymentMethod?: string;
   stops?: { address: string }[]; promoCode?: string;
+  /** ISO time for a scheduled ride (30 min – 7 days ahead) */
+  scheduledFor?: string;
 }) => api.post('/rides/request', data);
+
+export const getScheduledRides = () => api.get('/rides/scheduled');
 
 export const getRide = (rideId: string) =>
   api.get(`/rides/${rideId}`);

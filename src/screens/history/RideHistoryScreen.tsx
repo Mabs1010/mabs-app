@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
-import { cancelHireBooking, getHireBookings, getRideHistory } from '../../services/api';
+import { cancelHireBooking, cancelRide, getHireBookings, getRideHistory, getScheduledRides } from '../../services/api';
+import { resumeRide } from '../../services/rides';
 import { useAuthStore } from '../../store/authStore';
 import { isLiveSession } from '../../services/socket';
 import { VEHICLE_TYPES } from '../../utils/constants';
@@ -8,7 +9,7 @@ import { MOCK_RIDE_HISTORY } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
-  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, Row, Screen, Segmented, space, Stars, Stat, Txt, useResponsive,
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconTile, Row, Screen, SectionHeader, Segmented, space, Stars, Stat, Txt, useResponsive,
 } from '../../ui';
 
 type HistoryRide = typeof MOCK_RIDE_HISTORY[number];
@@ -33,7 +34,9 @@ const STATUS: Record<string, { label: string; tone: 'success' | 'danger' | 'info
   cancelled: { label: 'Cancelled', tone: 'danger' },
 };
 
-function RideCard({ item, onRebook }: { item: HistoryRide; onRebook: () => void }) {
+const ACTIVE_STATUSES = ['searching', 'driver_found', 'driver_arriving', 'in_ride'];
+
+function RideCard({ item, onRebook, onTrack }: { item: HistoryRide; onRebook: () => void; onTrack?: () => void }) {
   const status = STATUS[item.status] ?? { label: 'In progress', tone: 'info' as const };
   const done = item.status === 'completed';
   return (
@@ -66,7 +69,9 @@ function RideCard({ item, onRebook }: { item: HistoryRide; onRebook: () => void 
             </View>
           </Row>
         ) : <View style={{ flex: 1 }} />}
-        <Button title="Rebook" icon="refresh" variant="secondary" size="sm" full={false} onPress={onRebook} />
+        {onTrack && ACTIVE_STATUSES.includes(item.status)
+          ? <Button title="Track" icon="navigation" variant="dark" size="sm" full={false} onPress={onTrack} />
+          : <Button title="Rebook" icon="refresh" variant="secondary" size="sm" full={false} onPress={onRebook} />}
       </Row>
     </Card>
   );
@@ -157,14 +162,34 @@ export default function RideHistoryScreen({ navigation }: any) {
   };
 
   const { isTablet } = useResponsive();
-  const [rides, setRides] = useState<HistoryRide[]>(DEMO_FALLBACKS ? MOCK_RIDE_HISTORY : []);
+  const [rides, setRides] = useState<HistoryRide[]>(DEMO_FALLBACKS && !isLiveSession() ? MOCK_RIDE_HISTORY : []);
   const [filter, setFilter] = useState<'all' | 'completed' | 'cancelled'>('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [upcoming, setUpcoming] = useState<any[]>([]);
 
-  const load = () =>
+  const load = () => Promise.all([
     getRideHistory()
       .then((res) => setRides((res.data?.rides ?? []).map(fromApiRide)))
-      .catch(() => { /* keep demo data in dev / empty list in release */ });
+      .catch(() => { /* keep demo data in dev / empty list in release */ }),
+    isDriver ? Promise.resolve() : getScheduledRides().then((res) => setUpcoming(res.data?.rides ?? [])).catch(() => {}),
+  ]);
+
+  const cancelScheduled = (r: any) => {
+    Alert.alert('Cancel scheduled ride?', (r.dest_address ?? '').split(',')[0], [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Cancel ride', style: 'destructive', onPress: async () => {
+          try { await cancelRide(r.id); setUpcoming((p) => p.filter((x) => x.id !== r.id)); } catch (err: any) {
+            Alert.alert("Couldn't cancel", err?.response?.data?.error ?? 'Please try again.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const track = async (id: string) => {
+    if (!(await resumeRide(id))) Alert.alert('Ride ended', 'This ride is no longer active.');
+  };
 
   useEffect(() => { load(); }, []);
 
@@ -197,6 +222,24 @@ export default function RideHistoryScreen({ navigation }: any) {
           <EmptyState icon="route" title="No hire bookings" message="Book a vehicle for intercity or multi-day trips." action="Hire a vehicle" onAction={() => navigation.navigate('Hire')} />
         )
       ) : (<>
+      {upcoming.length ? (
+        <View style={{ marginBottom: space.lg, gap: space.xs }}>
+          <SectionHeader title="Upcoming" style={{ marginTop: 0 }} />
+          {upcoming.map((r) => (
+            <Card key={r.id} variant="tinted" style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md }}>
+              <IconTile icon="calendar" tone="gold" size={42} />
+              <View style={{ flex: 1 }}>
+                <Txt variant="bodyStrong" numberOfLines={1}>{(r.dest_address ?? '').split(',')[0]}</Txt>
+                <Txt variant="caption" numberOfLines={1}>
+                  {new Date(r.scheduled_for).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {' · '}GH₵{Math.round(Number(r.estimated_price ?? 0))}
+                </Txt>
+              </View>
+              <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => cancelScheduled(r)} />
+            </Card>
+          ))}
+        </View>
+      ) : null}
       <Row gap={space.xs} align="stretch">
         <Stat label="Trips" value={String(completed.length)} />
         <Stat label="Spent" value={`GH₵${totalSpent}`} />
@@ -223,7 +266,8 @@ export default function RideHistoryScreen({ navigation }: any) {
         <View style={[styles.list, isTablet && styles.grid]}>
           {shown.map((item) => (
             <View key={item.id} style={isTablet ? { width: '48.5%' } : undefined}>
-              <RideCard item={item} onRebook={() => navigation.navigate('BookRide', { rebook: item })} />
+              <RideCard item={item} onRebook={() => navigation.navigate('BookRide', { rebook: item })}
+                onTrack={isDriver ? undefined : () => track(item.id)} />
             </View>
           ))}
         </View>
