@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeMapView as MapView, SafeMarker as Marker, SafePolyline as Polyline, PROVIDER_GOOGLE } from '../../components/MapViewWrapper';
@@ -11,21 +11,11 @@ import { useRideStore } from '../../store/rideStore';
 import { getEstimate, requestRide, validatePromo } from '../../services/api';
 import { haversineKm, estimateFare, estimateMinutes } from '../../utils/pricing';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { newSearchSession, PlaceResult, POPULAR_PLACES, resolvePlace, routeBetween, searchPlaces } from '../../services/geo';
 
 // Offline/demo promo list — only used when the backend can't be reached in dev.
 const DEMO_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15 };
 const MAP_PROVIDER = Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined;
-
-// Real coordinates (previously each pick got random coordinates, so the
-// distance and price changed every time the same place was chosen).
-// TODO(upgrade): replace with Google Places autocomplete.
-const MOCK_SUGGESTIONS = [
-  { id: '1', name: 'Accra Mall', address: 'Spintex Road, Accra', latitude: 5.6219, longitude: -0.1734 },
-  { id: '2', name: 'Kotoka International Airport', address: 'Airport City, Accra', latitude: 5.6052, longitude: -0.1668 },
-  { id: '3', name: 'University of Ghana', address: 'Legon, Accra', latitude: 5.6508, longitude: -0.1870 },
-  { id: '4', name: 'Kumasi Central Market', address: 'Kumasi, Ashanti', latitude: 6.6950, longitude: -1.6250 },
-  { id: '5', name: 'Cape Coast Castle', address: 'Cape Coast, Central Region', latitude: 5.1036, longitude: -1.2416 },
-];
 
 export default function BookRideScreen({ navigation, route }: any) {
   // From MultiStop: extra stops + their surcharge (previously ignored).
@@ -51,7 +41,25 @@ export default function BookRideScreen({ navigation, route }: any) {
     estimatedPrice, estimatedTime, setEstimates, setRideId,
   } = useRideStore();
 
-  const tripKm = pickup && destination ? haversineKm(pickup, destination) : 0;
+  const tripRoute = useRideStore((s) => s.route);
+  const setTripRoute = useRideStore((s) => s.setRoute);
+  // Road distance when we have a real route, otherwise straight-line × road factor.
+  const tripKm = tripRoute?.distanceKm ?? (pickup && destination ? haversineKm(pickup, destination) * 1.25 : 0);
+
+  // ── Place search (Google Places via the API, local list as fallback) ──
+  const [results, setResults] = useState<PlaceResult[]>(POPULAR_PLACES.slice(0, 6));
+  const [searching, setSearching] = useState(false);
+  const session = useRef(newSearchSession());
+  useEffect(() => {
+    if (step !== 'search') return;
+    let cancelled = false;
+    setSearching(true);
+    const t = setTimeout(async () => {
+      const list = await searchPlaces(destQuery, pickup, session.current);
+      if (!cancelled) { setResults(list); setSearching(false); }
+    }, destQuery.trim().length < 2 ? 0 : 280);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [destQuery, step]);
 
   const applyPromo = async () => {
     const code = promoCode.trim().toUpperCase();
@@ -91,7 +99,7 @@ export default function BookRideScreen({ navigation, route }: any) {
     }
   };
 
-  const selectDestination = async (place: typeof MOCK_SUGGESTIONS[number]) => {
+  const selectDestination = async (place: PlaceResult) => {
     let from = pickup;
     if (!from && DEMO_FALLBACKS) {
       // Dev/web preview without location access: start from central Accra.
@@ -102,13 +110,29 @@ export default function BookRideScreen({ navigation, route }: any) {
       Alert.alert('Location needed', 'We need your location first. Please enable location access.');
       return;
     }
-    const dest = { latitude: place.latitude, longitude: place.longitude, address: `${place.name}, ${place.address}` };
-    setDestination(dest);
-    setDestQuery(place.name);
     setLoading(true);
-    await refreshEstimate(dest, selectedVehicleType);
-    setLoading(false);
-    setStep('confirm');
+    try {
+      const resolved = await resolvePlace(place, session.current);
+      session.current = newSearchSession(); // a details call ends the billed session
+      const dest = {
+        latitude: resolved.latitude, longitude: resolved.longitude,
+        address: [resolved.name, resolved.address].filter(Boolean).join(', '),
+      };
+      setDestination(dest);
+      setDestQuery(resolved.name);
+      const [trip] = await Promise.all([
+        routeBetween(from, dest),
+        refreshEstimate(dest, selectedVehicleType),
+      ]);
+      setTripRoute({ points: trip.points, distanceKm: trip.distanceKm, durationMin: trip.durationMin });
+      // Prefer the routed drive time over the rough estimate when we have it.
+      if (trip.live) setEstimates(useRideStore.getState().estimatedPrice, trip.durationMin);
+      setStep('confirm');
+    } catch {
+      Alert.alert("Couldn't load that place", 'Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const selectVehicle = (vehicleId: string) => {
@@ -132,6 +156,9 @@ export default function BookRideScreen({ navigation, route }: any) {
         ...(promoApplied ? { promoCode: promoCode.trim().toUpperCase() } : {}),
       });
       setRideId(res.data?.ride?.id ?? null); // was never stored, so cancel/rate couldn't reach the backend
+      useRideStore.getState().setStatus('searching');
+      useRideStore.getState().setDriver(null);
+      useRideStore.getState().setDriverLocation(null);
       navigation.navigate('RideTracking');
     } catch (err: any) {
       if (!err?.response && DEMO_FALLBACKS) {
@@ -147,21 +174,19 @@ export default function BookRideScreen({ navigation, route }: any) {
     }
   };
 
-  const suggestions = MOCK_SUGGESTIONS.filter((p) =>
-    !destQuery || p.name.toLowerCase().includes(destQuery.toLowerCase()) || p.address.toLowerCase().includes(destQuery.toLowerCase()));
+  const suggestions = results;
   const chosen = VEHICLE_TYPES.find((v) => v.id === selectedVehicleType) ?? VEHICLE_TYPES[0];
 
   const map = (
     <MapView
       provider={MAP_PROVIDER}
       style={StyleSheet.absoluteFill}
-      region={{ ...(destination && pickup
-        ? { latitude: (pickup.latitude + destination.latitude) / 2, longitude: (pickup.longitude + destination.longitude) / 2 }
-        : pickup ?? { latitude: 5.6037, longitude: -0.187 }),
-        latitudeDelta: Math.max(0.03, tripKm / 60), longitudeDelta: Math.max(0.03, tripKm / 60) }}
+      region={{ ...(pickup ?? { latitude: 5.6037, longitude: -0.187 }), latitudeDelta: 0.03, longitudeDelta: 0.03 }}
+      fitTo={pickup && destination ? (tripRoute?.points?.length ? tripRoute.points : [pickup, destination]) : undefined}
+      centerOffsetY={isDesktop ? 0 : 0}
       showsUserLocation={!pickup}>
       {pickup && destination ? (
-        <Polyline coordinates={[pickup, destination]} strokeColor={colors.espresso} strokeWidth={4} />
+        <Polyline coordinates={tripRoute?.points?.length ? tripRoute.points : [pickup, destination]} strokeColor={colors.espresso} strokeWidth={4} />
       ) : null}
       {pickup ? (
         <Marker coordinate={pickup} title="Pickup">
@@ -196,7 +221,7 @@ export default function BookRideScreen({ navigation, route }: any) {
             placeholder="Search a place"
             placeholderTextColor={colors.placeholder}
             value={destQuery}
-            onChangeText={(v) => { setDestQuery(v); setStep('search'); }}
+            onChangeText={(v) => { setDestQuery(v); setStep('search'); setTripRoute(null); }}
             autoFocus={step === 'search'}
           />
         </View>
@@ -212,7 +237,7 @@ export default function BookRideScreen({ navigation, route }: any) {
     </Row>
   ) : (
     <>
-      <SectionHeader title={destQuery ? 'Results' : 'Popular places'} />
+      <SectionHeader title={destQuery.trim().length >= 2 ? (searching ? 'Searching…' : 'Results') : 'Popular places'} />
       {suggestions.length ? (
         <ListGroup>
           {suggestions.map((item) => (

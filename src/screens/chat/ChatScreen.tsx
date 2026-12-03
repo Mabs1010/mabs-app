@@ -4,6 +4,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRideStore } from '../../store/rideStore';
+import { useChatStore } from '../../store/chatStore';
+import { isLiveSession, joinRide, sendChat, tokenRole, useSocketStatus } from '../../services/socket';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { colors, fonts, IconButton, layout, radius, Row, space, Txt } from '../../ui';
 
@@ -62,11 +64,19 @@ function Typing() {
   );
 }
 
-export default function ChatScreen({ navigation }: any) {
+export default function ChatScreen({ navigation, route }: any) {
   const insets = useSafeAreaInsets();
   const driver = useRideStore((s) => s.driver);
-  const driverName = driver?.name ?? 'Your driver';
-  const [messages, setMessages] = useState<Message[]>([
+  const storeRideId = useRideStore((s) => s.rideId);
+  // Drivers open chat with the ride and rider name as params; riders use the active ride.
+  const rideId: string | null = route?.params?.rideId ?? storeRideId;
+  const myType = tokenRole() === 'driver' ? 'driver' : 'user';
+  const peerName: string | undefined = route?.params?.peerName;
+  const live = !!rideId && isLiveSession();
+  const socketStatus = useSocketStatus((s) => s.status);
+  const liveMessages = useChatStore((s) => (rideId ? s.byRide[rideId] : undefined));
+  const driverName = peerName ?? driver?.name ?? 'Your driver';
+  const [demoMessages, setMessages] = useState<Message[]>([
     { id: '1', text: "I'm on my way to pick you up!", sender: 'driver', time: now() },
     { id: '2', text: "I'll be there in about 3 minutes.", sender: 'driver', time: now() },
   ]);
@@ -75,8 +85,24 @@ export default function ChatScreen({ navigation }: any) {
   const [typing, setTyping] = useState(false);
   const listRef = useRef<FlatList>(null);
 
+  // Live: messages come from the ride's socket room (collected app-wide).
+  const messages: Message[] = live
+    ? (liveMessages ?? []).map((m) => ({
+        id: m.id, text: m.text, sender: m.senderType === myType ? 'rider' : 'driver', // 'rider' = mine
+        time: new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }))
+    : demoMessages;
+
   useEffect(() => {
-    // Simulated reply until chat is wired to the ride socket room.
+    if (!live || !rideId) return;
+    joinRide(rideId);
+    useChatStore.getState().setOpen(rideId);
+    return () => useChatStore.getState().setOpen(null);
+  }, [live, rideId]);
+
+  useEffect(() => {
+    if (live) return;
+    // Demo: simulated driver reply.
     const t1 = setTimeout(() => setTyping(true), 3000);
     const t2 = setTimeout(() => {
       setTyping(false);
@@ -85,10 +111,16 @@ export default function ChatScreen({ navigation }: any) {
       setFresh((p) => new Set([...p, reply.id]));
     }, 5000);
     return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, []);
+  }, [live]);
 
   const send = (text: string) => {
     if (!text.trim()) return;
+    if (live && rideId) {
+      // The server echoes it back to the room, which adds it to the list.
+      sendChat(rideId, text.trim());
+      setInput('');
+      return;
+    }
     const id = Date.now().toString();
     setMessages((p) => [...p, { id, text: text.trim(), sender: 'rider', time: now() }]);
     setFresh((p) => new Set([...p, id]));
@@ -101,12 +133,14 @@ export default function ChatScreen({ navigation }: any) {
       <View style={styles.headerWrap}>
         <Row gap={space.sm} style={styles.column}>
           <IconButton icon="back" onPress={() => navigation.goBack()} accessibilityLabel="Go back" />
-          <AnimatedAvatar name={driver?.name ?? 'Driver'} size={42} />
+          <AnimatedAvatar name={peerName ?? driver?.name ?? 'Driver'} size={42} />
           <View style={{ flex: 1 }}>
             <Txt variant="bodyStrong" numberOfLines={1}>{driverName}</Txt>
             <Row gap={6}>
               <View style={styles.online} />
-              <Txt variant="caption">On the way{driver?.plateNumber ? ` · ${driver.plateNumber}` : ''}</Txt>
+              <Txt variant="caption">
+                {live && socketStatus !== 'online' ? 'Reconnecting…' : 'On the way'}{driver?.plateNumber ? ` · ${driver.plateNumber}` : ''}
+              </Txt>
             </Row>
           </View>
           <IconButton icon="call" variant="gold" color={colors.espresso} disabled={!driver?.phone}

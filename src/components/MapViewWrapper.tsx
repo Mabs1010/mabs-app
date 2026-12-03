@@ -17,16 +17,21 @@ const MapCtx = createContext<{ region: Region; w: number; h: number; cy: number 
 const DEFAULT_REGION: Region = { latitude: 5.6037, longitude: -0.187, latitudeDelta: 0.05, longitudeDelta: 0.05 };
 
 export function SafeMapView({
-  style, children, region, showsUserLocation, centerOffsetY = 0,
+  style, children, region, showsUserLocation, centerOffsetY = 0, fitTo,
 }: {
   style?: any; children?: React.ReactNode; region?: Region; showsUserLocation?: boolean;
   /** Shift the map centre (px) — e.g. upward when a bottom sheet covers part of the map. */
-  centerOffsetY?: number; [key: string]: any;
+  centerOffsetY?: number;
+  /** Frame these points instead of using `region`. */
+  fitTo?: { latitude: number; longitude: number }[];
+  [key: string]: any;
 }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
-  const r = region ?? DEFAULT_REGION;
   const cy = size.h / 2 + centerOffsetY;
+  // Usable map height (above a bottom sheet) when the centre is shifted up.
+  const visibleH = Math.max(120, size.h + 2 * Math.min(0, centerOffsetY));
+  const r = fitTo && fitTo.length > 1 && size.w > 0 ? frame(fitTo, size.w, visibleH, size.h) : region ?? DEFAULT_REGION;
 
   return (
     <View style={[styles.map, style]} onLayout={onLayout}>
@@ -66,6 +71,22 @@ export function SafeMapView({
       ) : null}
     </View>
   );
+}
+
+/** Region (same lat/lng scale in px) that fits all points inside the visible area. */
+function frame(points: { latitude: number; longitude: number }[], w: number, visibleH: number, h: number): Region {
+  const lats = points.map((p) => p.latitude);
+  const lngs = points.map((p) => p.longitude);
+  const spanLat = Math.max(0.004, Math.max(...lats) - Math.min(...lats));
+  const spanLng = Math.max(0.004, Math.max(...lngs) - Math.min(...lngs));
+  // degrees per pixel needed on each axis, with ~30% margin
+  const dpp = Math.max(spanLng / (w * 0.7), spanLat / (visibleH * 0.7));
+  return {
+    latitude: (Math.max(...lats) + Math.min(...lats)) / 2,
+    longitude: (Math.max(...lngs) + Math.min(...lngs)) / 2,
+    latitudeDelta: dpp * h,
+    longitudeDelta: dpp * w,
+  };
 }
 
 export function SafeMarker({

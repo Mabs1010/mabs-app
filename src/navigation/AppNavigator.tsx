@@ -5,6 +5,7 @@ import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/authStore';
+import { useSocketSession } from '../services/socket';
 import { colors, fonts, radius, shadow, Icon, IconName } from '../ui';
 
 // Auth
@@ -110,7 +111,7 @@ const TITLES: Record<string, string> = {
   DriverHome: 'Driver', DriverEarnings: 'Earnings', DriverTrip: 'Trip', ScheduleRide: 'Schedule',
   Hire: 'Hire a vehicle', HireConfirm: 'Confirm hire', HireSuccess: 'Booking confirmed',
   RideTracking: 'Your ride', SOS: 'Safety', AdminDashboard: 'Admin', DriverRegister: 'Drive with MABS',
-  OTP: 'Verify', Profile: 'Account',
+  OTP: 'Verify', Profile: 'Account', MainTabs: 'Home',
 };
 
 function AuthStack({ showOnboarding }: { showOnboarding: boolean }) {
@@ -155,6 +156,7 @@ function MainStack() {
 
 export default function AppNavigator({ initialOnboarded = true }: { initialOnboarded?: boolean }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  useSocketSession(); // one live connection while signed in with a real account
   return (
     <NavigationContainer
       theme={navTheme}

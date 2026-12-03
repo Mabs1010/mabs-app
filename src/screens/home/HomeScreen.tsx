@@ -9,6 +9,7 @@ import { getNearbyDrivers } from '../../services/api';
 import { MOCK_DRIVERS } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { addressFor } from '../../services/geo';
 import {
   Alert, colors, Icon, IconButton, IconName, radius, Row, shadow, space, Txt, useResponsive,
 } from '../../ui';
@@ -104,7 +105,12 @@ export default function HomeScreen({ navigation }: any) {
     mounted.current = true;
     Animated.spring(sheetIn, { toValue: 1, useNativeDriver: true, tension: 60, friction: 11, delay: 120 }).start();
     initLocation();
-    return () => { mounted.current = false; };
+    // Keep nearby drivers fresh while Home is open.
+    const refresh = setInterval(() => {
+      const p = useRideStore.getState().pickup;
+      if (p) fetchNearbyDrivers(p.latitude, p.longitude, useRideStore.getState().selectedVehicleType);
+    }, 20000);
+    return () => { mounted.current = false; clearInterval(refresh); };
   }, []);
 
   const initLocation = async () => {
@@ -122,8 +128,12 @@ export default function HomeScreen({ navigation }: any) {
       const coords = await getCurrentLocation();
       if (!mounted.current) return;
       setRegion({ ...coords, latitudeDelta: 0.02, longitudeDelta: 0.02 });
-      setPickup({ ...coords, address: 'Current Location' });
+      setPickup({ ...coords, address: 'Current location' });
       fetchNearbyDrivers(coords.latitude, coords.longitude);
+      // Replace "Current location" with a real street name when Maps is configured.
+      addressFor(coords).then((address) => {
+        if (address && mounted.current) setPickup({ ...coords, address });
+      });
     } catch {
       if (DEMO_FALLBACKS && mounted.current) setPickup({ latitude: 5.6037, longitude: -0.187, address: 'Osu, Accra (demo location)' });
     }

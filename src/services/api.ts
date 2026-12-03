@@ -71,6 +71,9 @@ export const requestRide = (data: {
   stops?: { address: string }[]; promoCode?: string;
 }) => api.post('/rides/request', data);
 
+export const getRide = (rideId: string) =>
+  api.get(`/rides/${rideId}`);
+
 export const cancelRide = (rideId: string, reason?: string) =>
   api.post(`/rides/${rideId}/cancel`, { reason });
 
@@ -99,6 +102,33 @@ export const cancelHireBooking = (id: string) =>
 
 export const validatePromo = (code: string) =>
   api.get('/bookings/validate-promo', { params: { code } });
+
+// ── Maps (server-side Google proxy) ─────────────────────────
+type LatLng = { lat: number; lng: number };
+
+export const geoStatus = () => api.get('/geo/status', { timeout: 5000 });
+
+export const geoAutocomplete = (q: string, near?: LatLng, session?: string) =>
+  api.get('/geo/autocomplete', { params: { q, ...(near ?? {}), session }, timeout: 8000 });
+
+export const geoPlace = (placeId: string, session?: string) =>
+  api.get(`/geo/place/${encodeURIComponent(placeId)}`, { params: { session }, timeout: 8000 });
+
+export const geoReverse = (lat: number, lng: number) =>
+  api.get('/geo/reverse', { params: { lat, lng }, timeout: 8000 });
+
+export const geoRoute = (from: LatLng, to: LatLng, waypoints: LatLng[] = []) =>
+  api.post('/geo/route', { from, to, waypoints }, { timeout: 10000 });
+
+// ── Driver ──────────────────────────────────────────────────
+export const setDriverOnline = (isOnline: boolean) => api.put('/drivers/status', { isOnline });
+export const updateDriverLocation = (lat: number, lng: number) => api.put('/drivers/location', { lat, lng });
+export const getAvailableRides = () => api.get('/drivers/rides/available');
+export const acceptRide = (rideId: string) => api.post(`/drivers/rides/${rideId}/accept`);
+export const markArrived = (rideId: string) => api.post(`/drivers/rides/${rideId}/arrived`);
+export const startTrip = (rideId: string) => api.post(`/drivers/rides/${rideId}/start`);
+export const completeTrip = (rideId: string) => api.post(`/drivers/rides/${rideId}/complete`);
+export const getDriverEarnings = () => api.get('/drivers/earnings');
 
 // ── Payments ────────────────────────────────────────────────
 export const topUpWallet = (amount: number, phone: string, provider: string) =>

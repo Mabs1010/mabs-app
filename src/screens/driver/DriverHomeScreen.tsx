@@ -1,29 +1,69 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useAuthStore } from '../../store/authStore';
 import { MOCK_RIDE_REQUESTS } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
+import { acceptRide, getAvailableRides, setDriverOnline } from '../../services/api';
+import { joinRide, sendDriverLocation, tokenRole, useSocketEvent } from '../../services/socket';
+import { requestLocationPermission, watchLocation } from '../../services/locationService';
 import {
-  AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconName, IconTile, radius, Row, Screen, SectionHeader,
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconName, IconTile, radius, Row, Screen, SectionHeader,
   space, Stat, Txt, useResponsive,
 } from '../../ui';
 
-type Request = typeof MOCK_RIDE_REQUESTS[number];
+export interface DriverRequest {
+  id: string;
+  riderName: string;
+  riderRating: number;
+  riderTrips?: number;
+  time: string;
+  price: number;
+  distance: string;
+  pickup: string;
+  destination: string;
+  vehicleType: string;
+  pickupLat?: number; pickupLng?: number;
+  destLat?: number; destLng?: number;
+  phone?: string;
+  live?: boolean;
+}
 
-function OnlineToggle({ online, onChange }: { online: boolean; onChange: (v: boolean) => void }) {
+const VEHICLE_NAMES: Record<string, string> = { saloon: 'Saloon', suv: 'SUV', pickup: 'Pickup', minivan: 'Minivan', bus: 'Mini bus' };
+
+const ago = (iso?: string) => {
+  if (!iso) return '';
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'just now' : `${m} min ago`;
+};
+
+const fromApiRequest = (r: any): DriverRequest => ({
+  id: r.rideId,
+  riderName: r.riderName ?? 'Rider',
+  riderRating: Number(r.riderRating ?? 5),
+  time: ago(r.createdAt),
+  price: Math.round(Number(r.estimatedPrice ?? 0)),
+  distance: r.awayKm != null ? `${r.awayKm} km away` : `${r.distanceKm ?? '?'} km trip`,
+  pickup: r.pickupAddress ?? 'Pickup',
+  destination: r.destAddress ?? 'Destination',
+  vehicleType: VEHICLE_NAMES[r.vehicleType] ?? r.vehicleType,
+  pickupLat: r.pickupLat, pickupLng: r.pickupLng, destLat: r.destLat, destLng: r.destLng,
+  live: true,
+});
+
+function OnlineToggle({ online, onChange, busy }: { online: boolean; onChange: (v: boolean) => void; busy?: boolean }) {
   const x = useRef(new Animated.Value(online ? 1 : 0)).current;
   useEffect(() => {
     Animated.spring(x, { toValue: online ? 1 : 0, useNativeDriver: true, tension: 120, friction: 12 }).start();
   }, [online]);
   return (
-    <Pressable onPress={() => onChange(!online)} accessibilityRole="switch" accessibilityState={{ checked: online }}
-      style={[styles.toggle, online && { backgroundColor: colors.success }]}>
+    <Pressable onPress={() => !busy && onChange(!online)} accessibilityRole="switch" accessibilityState={{ checked: online, busy }}
+      style={[styles.toggle, online && { backgroundColor: colors.success }, busy && { opacity: 0.6 }]}>
       <Animated.View style={[styles.knob, { transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 30] }) }] }]} />
     </Pressable>
   );
 }
 
-function RequestCard({ req, onAccept, onDecline }: { req: Request; onAccept: () => void; onDecline: () => void }) {
+function RequestCard({ req, onAccept, onDecline, accepting }: { req: DriverRequest; onAccept: () => void; onDecline: () => void; accepting?: boolean }) {
   return (
     <Card>
       <Row gap={space.sm}>
@@ -32,7 +72,7 @@ function RequestCard({ req, onAccept, onDecline }: { req: Request; onAccept: () 
           <Txt variant="bodyStrong">{req.riderName}</Txt>
           <Row gap={4}>
             <Icon name="star" size={12} color={colors.star} fill />
-            <Txt variant="caption">{req.riderRating} · {req.riderTrips} trips · {req.time}</Txt>
+            <Txt variant="caption">{req.riderRating.toFixed(1)}{req.riderTrips != null ? ` · ${req.riderTrips} trips` : ''} · {req.time}</Txt>
           </Row>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
@@ -52,7 +92,7 @@ function RequestCard({ req, onAccept, onDecline }: { req: Request; onAccept: () 
       </View>
       <Row gap={space.xs} style={{ marginTop: space.md }}>
         <Button title="Decline" variant="secondary" size="md" onPress={onDecline} style={{ flex: 1 }} />
-        <Button title="Accept" icon="check" size="md" onPress={onAccept} style={{ flex: 2 }} />
+        <Button title="Accept" icon="check" size="md" onPress={onAccept} loading={accepting} style={{ flex: 2 }} />
       </Row>
     </Card>
   );
@@ -61,8 +101,82 @@ function RequestCard({ req, onAccept, onDecline }: { req: Request; onAccept: () 
 export default function DriverHomeScreen({ navigation }: any) {
   const { isTablet } = useResponsive();
   const user = useAuthStore((s) => s.user);
+  const live = tokenRole() === 'driver';
   const [online, setOnline] = useState(false);
-  const [requests, setRequests] = useState(MOCK_RIDE_REQUESTS);
+  const [busy, setBusy] = useState(false);
+  const [accepting, setAccepting] = useState<string | null>(null);
+  const [requests, setRequests] = useState<DriverRequest[]>(live ? [] : (MOCK_RIDE_REQUESTS as DriverRequest[]));
+  const declined = useRef(new Set<string>());
+
+  const loadQueue = useCallback(async () => {
+    if (!live) return;
+    try {
+      const res = await getAvailableRides();
+      setRequests((res.data?.rides ?? []).map(fromApiRequest).filter((r: DriverRequest) => !declined.current.has(r.id)));
+    } catch { /* keep the current list */ }
+  }, [live]);
+
+  const toggleOnline = async (next: boolean) => {
+    if (!live) { setOnline(next); return; }
+    setBusy(true);
+    try {
+      await setDriverOnline(next);
+      setOnline(next);
+      if (next) loadQueue();
+    } catch (err: any) {
+      Alert.alert(next ? "Couldn't go online" : "Couldn't go offline", err?.response?.data?.error ?? 'Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // While online, stream GPS so the server can match you with nearby riders.
+  useEffect(() => {
+    if (!live || !online) return;
+    let stop: (() => void) | null = null;
+    let last = 0;
+    requestLocationPermission().then((ok) => {
+      if (!ok) { Alert.alert('Location needed', 'Allow location access so riders can find you.'); return; }
+      stop = watchLocation((c) => {
+        if (Date.now() - last < 5000) return;
+        last = Date.now();
+        sendDriverLocation(c.latitude, c.longitude);
+      });
+    });
+    const poll = setInterval(loadQueue, 30000); // safety net if a socket event is missed
+    return () => { stop?.(); clearInterval(poll); };
+  }, [live, online]);
+
+  useSocketEvent('new_ride_request', () => { if (online) loadQueue(); }, live);
+  useSocketEvent('ride_taken', ({ rideId }) => setRequests((p) => p.filter((r) => r.id !== rideId)), live);
+
+  const accept = async (r: DriverRequest) => {
+    if (!r.live) { navigation.navigate('DriverTrip', { request: r }); return; }
+    setAccepting(r.id);
+    try {
+      const res = await acceptRide(r.id);
+      const ride = res.data?.ride ?? {};
+      joinRide(r.id);
+      setRequests((p) => p.filter((x) => x.id !== r.id));
+      navigation.navigate('DriverTrip', {
+        request: {
+          ...r,
+          pickupLat: Number(ride.pickup_lat ?? r.pickupLat), pickupLng: Number(ride.pickup_lng ?? r.pickupLng),
+          destLat: Number(ride.dest_lat ?? r.destLat), destLng: Number(ride.dest_lng ?? r.destLng),
+        },
+      });
+    } catch (err: any) {
+      Alert.alert("Couldn't accept", err?.response?.data?.error ?? 'This ride may have been taken. Try another.');
+      loadQueue();
+    } finally {
+      setAccepting(null);
+    }
+  };
+
+  const decline = (id: string) => {
+    declined.current.add(id);
+    setRequests((p) => p.filter((x) => x.id !== id));
+  };
 
   const nav: { icon: IconName; label: string; go: () => void }[] = [
     { icon: 'money', label: 'Earnings', go: () => navigation.navigate('DriverEarnings') },
@@ -75,7 +189,7 @@ export default function DriverHomeScreen({ navigation }: any) {
   return (
     <Screen
       width={isTablet ? 'wide' : 'content'}
-      header={<AppBar title={`Hi, ${user?.name?.split(' ')[0] ?? 'Driver'}`} subtitle="Driver dashboard" large
+      header={<AppBar title={`Hi, ${user?.name?.split(' ')[0] ?? 'Driver'}`} subtitle={live ? 'Driver dashboard' : 'Driver dashboard · demo'} large
         onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined} />}>
       <Card variant={online ? 'default' : 'dark'} style={styles.status}>
         <View style={{ flex: 1 }}>
@@ -87,13 +201,13 @@ export default function DriverHomeScreen({ navigation }: any) {
             {online ? 'Looking for riders' : 'Go online to get trips'}
           </Txt>
         </View>
-        <OnlineToggle online={online} onChange={setOnline} />
+        <OnlineToggle online={online} onChange={toggleOnline} busy={busy} />
       </Card>
 
       <Row gap={space.xs} align="stretch" style={{ marginTop: space.md }}>
-        <Stat label="Today" value="GH₵320" />
-        <Stat label="Trips" value="8" />
-        <Stat label="Rating" value="4.8" />
+        <Stat label="Today" value={live ? '—' : 'GH₵320'} />
+        <Stat label="Trips" value={live ? '—' : '8'} />
+        <Stat label="Rating" value={(user?.rating ?? 4.8).toFixed(1)} />
       </Row>
 
       <View style={styles.navRow}>
@@ -105,21 +219,17 @@ export default function DriverHomeScreen({ navigation }: any) {
         ))}
       </View>
 
-      <SectionHeader title={online ? `Requests (${requests.length})` : 'Requests'} />
+      <SectionHeader title={online ? `Requests (${requests.length})` : 'Requests'} action={online && live ? 'Refresh' : undefined} onAction={loadQueue} />
       {!online ? (
         <EmptyState icon="moon" title="You're offline" message="Turn on online mode to start receiving ride requests nearby."
-          action="Go online" onAction={() => setOnline(true)} />
+          action="Go online" onAction={() => toggleOnline(true)} />
       ) : requests.length === 0 ? (
-        <EmptyState icon="clock" title="Waiting for requests" message="New trips near you will appear here." />
+        <EmptyState icon="clock" title="Waiting for requests" message="New trips near you will appear here automatically." />
       ) : (
         <View style={[{ gap: space.sm }, isTablet && styles.grid]}>
           {requests.map((r) => (
             <View key={r.id} style={isTablet ? { width: '48.5%' } : undefined}>
-              <RequestCard
-                req={r}
-                onAccept={() => navigation.navigate('DriverTrip', { request: r })}
-                onDecline={() => setRequests((p) => p.filter((x) => x.id !== r.id))}
-              />
+              <RequestCard req={r} accepting={accepting === r.id} onAccept={() => accept(r)} onDecline={() => decline(r.id)} />
             </View>
           ))}
         </View>
