@@ -15,6 +15,7 @@ import { addressFor } from '../../services/geo';
 import {
   Alert, colors, Icon, IconButton, IconName, radius, Row, shadow, space, Txt, useResponsive,
 } from '../../ui';
+import { useT } from '../../i18n';
 
 // ── Driver pin on the map ────────────────────────────────────────────────────
 function DriverMapPin() {
@@ -88,6 +89,7 @@ function Shortcut({ icon, label, onPress }: { icon: IconName; label: string; onP
 // ── Main HomeScreen ───────────────────────────────────────────────────────────
 export default function HomeScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
+  const t = useT();
   const { isDesktop, height } = useResponsive();
   // Short phones: keep the map visible by trimming the sheet.
   const compact = !isDesktop && height < 760;
@@ -163,7 +165,7 @@ export default function HomeScreen({ navigation }: any) {
     : demoDrivers.map((d) => d.driverName);
   const driverCount = driverNames.length;
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greeting = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
 
   const panel = (
     <View style={{ gap: space.lg }}>
@@ -173,26 +175,26 @@ export default function HomeScreen({ navigation }: any) {
         accessibilityRole="search"
         style={({ hovered }: any) => [styles.search, hovered && { borderColor: colors.borderStrong }]}>
         <Icon name="search" size={20} color={colors.ink} strokeWidth={2.4} />
-        <Txt variant="bodyStrong" style={{ flex: 1 }}>Where to?</Txt>
+        <Txt variant="bodyStrong" style={{ flex: 1 }}>{t('home.whereTo')}</Txt>
         <Pressable onPress={() => navigation.navigate('ScheduleRide')} style={styles.nowPill} hitSlop={6}>
           <Icon name="clock" size={14} color={colors.ink} />
-          <Txt variant="smallStrong">Now</Txt>
+          <Txt variant="smallStrong">{t('home.now')}</Txt>
           <Icon name="chevron-down" size={14} color={colors.ink} />
         </Pressable>
       </Pressable>
 
       {/* Services */}
       <Row gap={space.sm} align="stretch">
-        <ServiceTile compact={compact} icon="car" title="Ride" subtitle="City trips in minutes" onPress={() => navigation.navigate('BookRide')} />
-        <ServiceTile compact={compact} icon="route" title="Hire" subtitle="Intercity & multi-day" onPress={() => navigation.navigate('Hire')} dark />
+        <ServiceTile compact={compact} icon="car" title={t('home.ride')} subtitle={t('home.rideSub')} onPress={() => navigation.navigate('BookRide')} />
+        <ServiceTile compact={compact} icon="route" title={t('home.hire')} subtitle={t('home.hireSub')} onPress={() => navigation.navigate('Hire')} dark />
       </Row>
 
       {/* Shortcuts */}
       <Row justify="space-between" gap={space.xs}>
-        <Shortcut icon="calendar" label="Schedule" onPress={() => navigation.navigate('ScheduleRide')} />
-        <Shortcut icon="pin" label="Multi-stop" onPress={() => navigation.navigate('MultiStop')} />
-        <Shortcut icon="saloon" label="Cars" onPress={() => navigation.navigate('AvailableCars')} />
-        <Shortcut icon="shield" label="Safety" onPress={() => navigation.navigate('SOS')} />
+        <Shortcut icon="calendar" label={t('home.schedule')} onPress={() => navigation.navigate('ScheduleRide')} />
+        <Shortcut icon="pin" label={t('home.multiStop')} onPress={() => navigation.navigate('MultiStop')} />
+        <Shortcut icon="saloon" label={t('home.cars')} onPress={() => navigation.navigate('AvailableCars')} />
+        <Shortcut icon="shield" label={t('home.safety')} onPress={() => navigation.navigate('SOS')} />
       </Row>
 
       {/* Nearby */}
@@ -206,8 +208,8 @@ export default function HomeScreen({ navigation }: any) {
           {driverCount === 0 ? <View style={styles.liveDot} /> : null}
         </View>
         <View style={{ flex: 1 }}>
-          <Txt variant="smallStrong">{driverCount > 0 ? `${driverCount} drivers nearby` : 'Looking for drivers'}</Txt>
-          <Txt variant="caption">{driverCount > 0 ? 'Closest is about 3 min away' : 'We will show drivers as they come online'}</Txt>
+          <Txt variant="smallStrong">{driverCount > 0 ? t('home.driversNearby', { n: driverCount }) : t('home.looking')}</Txt>
+          <Txt variant="caption">{driverCount > 0 ? t('home.closest') : t('home.lookingSub')}</Txt>
         </View>
         <Icon name="chevron" size={18} color={colors.placeholder} />
       </Pressable>}
@@ -243,7 +245,7 @@ export default function HomeScreen({ navigation }: any) {
       <View style={[styles.desktop, { paddingTop: insets.top + space.lg }]}>
         <ScrollView style={styles.desktopPanel} contentContainerStyle={{ gap: space.xl, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
           {header()}
-          <Txt variant="display" style={{ fontSize: 32, lineHeight: 38 }}>Where are you{'\n'}headed today?</Txt>
+          <Txt variant="display" style={{ fontSize: 32, lineHeight: 38 }}>{t('home.headed')}</Txt>
           {panel}
         </ScrollView>
         <View style={styles.desktopMap}>

@@ -5,6 +5,7 @@ import { useRideStore } from '../../store/rideStore';
 import { getEmergencyContacts, markSosSafe, saveEmergencyContacts, sendSos } from '../../services/api';
 import { getCurrentLocation } from '../../services/locationService';
 import { isLiveSession } from '../../services/socket';
+import { useT } from '../../i18n';
 import {
   Alert, AppBar, Button, Card, colors, Icon, ListGroup, ListItem, Row, Screen, SectionHeader, shadow, space, TextField, Txt,
 } from '../../ui';
@@ -15,10 +16,10 @@ const SLOTS = 3;
 const ACTIVE = ['driver_found', 'driver_arriving', 'in_ride'];
 
 const HOTLINES = [
-  { label: 'Police', number: '191' },
-  { label: 'Ambulance', number: '193' },
-  { label: 'Fire', number: '192' },
-];
+  { label: 'sos.police', number: '191' },
+  { label: 'sos.ambulance', number: '193' },
+  { label: 'sos.fire', number: '192' },
+] as const;
 
 const TIPS = [
   "Check the driver's name, photo and plate before you get in",
@@ -44,6 +45,7 @@ export default function SOSScreen({ navigation, route }: any) {
   // Drivers pass their trip in; riders use their active ride.
   const rideId: string | null = route?.params?.rideId ?? (ACTIVE.includes(status) ? riderRideId : null);
   const live = isLiveSession();
+  const t = useT();
   const [contacts, setContacts] = useState<Contact[]>(toSlots([]));
   const [savingContacts, setSavingContacts] = useState(false);
   const [sending, setSending] = useState(false);
@@ -171,19 +173,19 @@ export default function SOSScreen({ navigation, route }: any) {
     : '';
 
   return (
-    <Screen header={<AppBar title="Safety" subtitle="Help is one tap away" onBack={() => navigation.goBack()} />}>
+    <Screen header={<AppBar title={t('sos.title')} subtitle={t('sos.subtitle')} onBack={() => navigation.goBack()} />}>
       {open ? (
         <Card style={styles.sentCard}>
           <Row gap={space.sm} align="flex-start">
             <Icon name="siren" size={24} color={colors.danger} />
             <View style={{ flex: 1 }}>
-              <Txt variant="h3" color={colors.danger}>SOS sent</Txt>
+              <Txt variant="h3" color={colors.danger}>{t('sos.sent')}</Txt>
               <Txt variant="small" color={colors.ink} style={{ marginTop: 2 }}>{sentLine}</Txt>
             </View>
           </Row>
           <Row gap={space.xs} style={{ marginTop: space.md }}>
-            <Button title="Call 191" variant="danger" size="md" icon="call" onPress={() => call('191')} style={{ flex: 1 }} />
-            <Button title="I'm safe" variant="secondary" size="md" icon="check-circle" onPress={imSafe} style={{ flex: 1 }} />
+            <Button title={t('sos.call191')} variant="danger" size="md" icon="call" onPress={() => call('191')} style={{ flex: 1 }} />
+            <Button title={t('sos.safe')} variant="secondary" size="md" icon="check-circle" onPress={imSafe} style={{ flex: 1 }} />
           </Row>
         </Card>
       ) : null}
@@ -200,25 +202,25 @@ export default function SOSScreen({ navigation, route }: any) {
           </View>
         </Pressable>
         <Txt variant="small" align="center" style={{ marginTop: space.md, maxWidth: 300 }}>
-          {sending ? 'Sending your alert…' : live ? 'Tap to alert your emergency contacts and the MABS safety team' : 'Tap to call Ghana Police (191)'}
+          {sending ? t('sos.sending') : live ? t('sos.tapLive') : t('sos.tapCall')}
         </Txt>
         <Row gap={space.xs} style={{ marginTop: space.lg }}>
           {HOTLINES.map((h) => (
-            <Pressable key={h.number} onPress={() => call(h.number)} style={styles.hotline} accessibilityRole="button" accessibilityLabel={`Call ${h.label} ${h.number}`}>
+            <Pressable key={h.number} onPress={() => call(h.number)} style={styles.hotline} accessibilityRole="button" accessibilityLabel={`${t(h.label)} ${h.number}`}>
               <Txt variant="h3">{h.number}</Txt>
-              <Txt variant="caption">{h.label}</Txt>
+              <Txt variant="caption">{t(h.label)}</Txt>
             </Pressable>
           ))}
         </Row>
       </Card>
 
       <ListGroup style={{ marginTop: space.lg }}>
-        <ListItem icon="share" tone="gold" title="Share my trip" subtitle="Send your driver and route details" onPress={shareTrip} />
+        <ListItem icon="share" tone="gold" title={t('sos.share')} subtitle={t('sos.shareSub')} onPress={shareTrip} />
       </ListGroup>
 
-      <SectionHeader title="Emergency contacts" />
+      <SectionHeader title={t('sos.contacts')} />
       <Card style={{ gap: space.lg }}>
-        <Txt variant="small">Up to {SLOTS} people. They get a text with your location when you press SOS.</Txt>
+        <Txt variant="small">{t('sos.contactsHelp', { n: SLOTS })}</Txt>
         {contacts.map((c, i) => (
           <View key={c.id} style={{ gap: space.xs }}>
             <Txt variant="smallStrong" color={colors.inkSoft}>Contact {i + 1}{i > 0 ? ' (optional)' : ''}</Txt>
@@ -228,10 +230,10 @@ export default function SOSScreen({ navigation, route }: any) {
               prefix={<Icon name="call" size={18} color={colors.muted} />} />
           </View>
         ))}
-        <Button title="Save contacts" variant="dark" size="md" onPress={saveContacts} loading={savingContacts} />
+        <Button title={t('sos.saveContacts')} variant="dark" size="md" onPress={saveContacts} loading={savingContacts} />
       </Card>
 
-      <SectionHeader title="Ride safe" />
+      <SectionHeader title={t('sos.rideSafe')} />
       <Card style={{ gap: space.md }}>
         {TIPS.map((tip) => (
           <Row key={tip} gap={space.sm} align="flex-start">

@@ -100,8 +100,11 @@ export default function ProfileScreen({ navigation }: any) {
     { icon: 'bell', label: 'Notifications', screen: 'Notifications' },
     { icon: 'shield', label: 'Safety', subtitle: 'Emergency contacts and SOS', screen: 'SOS' },
     { icon: 'settings', label: 'Settings', screen: 'Settings' },
-    // Admin Dashboard is mock-only with no role check: dev builds only until admin roles exist.
-    ...((user?.isAdmin || (DEMO_FALLBACKS && !live)) && !isDriver ? [{ icon: 'dashboard' as IconName, label: 'Admin dashboard', subtitle: 'Dev only', screen: 'AdminDashboard' }] : []),
+    // Real admins (users.is_admin), plus a demo version in dev builds when signed out.
+    ...((user?.isAdmin || (DEMO_FALLBACKS && !live)) && !isDriver ? [{
+      icon: 'dashboard' as IconName, label: 'Admin dashboard',
+      subtitle: user?.isAdmin ? 'SOS alerts, drivers, bookings' : 'Demo data (dev build)', screen: 'AdminDashboard',
+    }] : []),
   ];
 
   const header = (
