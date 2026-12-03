@@ -3,9 +3,11 @@ import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useAuthStore } from '../../store/authStore';
 import { MOCK_RIDE_REQUESTS } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
-import { acceptRide, getAvailableRides, setDriverOnline } from '../../services/api';
+import { useFocusEffect } from '@react-navigation/native';
+import { acceptRide, getAvailableRides, getDriverEarnings, getMe, setDriverOnline } from '../../services/api';
+import { fromApiUser } from '../../store/authStore';
 import { joinRide, sendDriverLocation, tokenRole, useSocketEvent } from '../../services/socket';
-import { requestLocationPermission, watchLocation } from '../../services/locationService';
+import { requestLocationPermission, warnLocationOnce, watchLocation } from '../../services/locationService';
 import {
   Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconName, IconTile, radius, Row, Screen, SectionHeader,
   space, Stat, Txt, useResponsive,
@@ -107,6 +109,22 @@ export default function DriverHomeScreen({ navigation }: any) {
   const [accepting, setAccepting] = useState<string | null>(null);
   const [requests, setRequests] = useState<DriverRequest[]>(live ? [] : (MOCK_RIDE_REQUESTS as DriverRequest[]));
   const declined = useRef(new Set<string>());
+  const [today, setToday] = useState<{ earnings: number; trips: number } | null>(null);
+  const status = user?.applicationStatus ?? 'approved';
+  const approved = !live || status === 'approved';
+
+  // Refresh application status and today's numbers whenever the tab is opened.
+  useFocusEffect(useCallback(() => {
+    if (!live) return;
+    getMe().then((res) => {
+      if (res.data?.driver) useAuthStore.getState().updateUser(fromApiUser(res.data.driver, 'driver'));
+    }).catch(() => {});
+    getDriverEarnings().then((res) => {
+      const todayStr = new Date().toDateString();
+      const trips = (res.data?.earnings ?? []).filter((e: any) => new Date(e.created_at).toDateString() === todayStr).length;
+      setToday({ earnings: Number(res.data?.todayEarnings ?? 0), trips });
+    }).catch(() => {});
+  }, [live]));
 
   const loadQueue = useCallback(async () => {
     if (!live) return;
@@ -118,6 +136,12 @@ export default function DriverHomeScreen({ navigation }: any) {
 
   const toggleOnline = async (next: boolean) => {
     if (!live) { setOnline(next); return; }
+    if (next && !approved) {
+      Alert.alert('Not approved yet', status === 'rejected'
+        ? 'Your application was not approved. Contact MABS support for details.'
+        : "We're still reviewing your documents. You can go online once you're approved.");
+      return;
+    }
     setBusy(true);
     try {
       await setDriverOnline(next);
@@ -136,7 +160,7 @@ export default function DriverHomeScreen({ navigation }: any) {
     let stop: (() => void) | null = null;
     let last = 0;
     requestLocationPermission().then((ok) => {
-      if (!ok) { Alert.alert('Location needed', 'Allow location access so riders can find you.'); return; }
+      if (!ok) { warnLocationOnce(() => Alert.alert('Location needed', 'Allow location access so riders can find you.')); return; }
       stop = watchLocation((c) => {
         if (Date.now() - last < 5000) return;
         last = Date.now();
@@ -178,19 +202,25 @@ export default function DriverHomeScreen({ navigation }: any) {
     setRequests((p) => p.filter((x) => x.id !== id));
   };
 
-  const nav: { icon: IconName; label: string; go: () => void }[] = [
-    { icon: 'money', label: 'Earnings', go: () => navigation.navigate('DriverEarnings') },
-    // Profile/RideHistory live inside the tab navigator, so go through 'MainTabs'.
-    { icon: 'route', label: 'Trips', go: () => navigation.navigate('MainTabs', { screen: 'RideHistory' }) },
-    { icon: 'user', label: 'Account', go: () => navigation.navigate('MainTabs', { screen: 'Profile' }) },
-    { icon: 'settings', label: 'Settings', go: () => navigation.navigate('Settings') },
-  ];
 
   return (
     <Screen
       width={isTablet ? 'wide' : 'content'}
-      header={<AppBar title={`Hi, ${user?.name?.split(' ')[0] ?? 'Driver'}`} subtitle={live ? 'Driver dashboard' : 'Driver dashboard · demo'} large
-        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined} />}>
+      tabBarSpace
+      header={<AppBar title={`Hi, ${user?.name?.split(' ')[0] ?? 'Driver'}`} subtitle={live ? 'Driver dashboard' : 'Driver dashboard · demo'} large />}>
+      {live && status !== 'approved' ? (
+        <Card variant={status === 'rejected' ? 'outline' : 'tinted'} style={{ marginBottom: space.md, flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+          <IconTile icon={status === 'rejected' ? 'x-circle' : 'clock'} tone={status === 'rejected' ? 'danger' : 'gold'} size={40} />
+          <View style={{ flex: 1 }}>
+            <Txt variant="bodyStrong">{status === 'rejected' ? 'Application not approved' : 'Application under review'}</Txt>
+            <Txt variant="small">
+              {status === 'rejected'
+                ? user?.rejectionReason || 'Contact MABS support to find out more.'
+                : "We're checking your ID, licence and vehicle. This usually takes 1–2 working days."}
+            </Txt>
+          </View>
+        </Card>
+      ) : null}
       <Card variant={online ? 'default' : 'dark'} style={styles.status}>
         <View style={{ flex: 1 }}>
           <Row gap={space.xs}>
@@ -205,19 +235,11 @@ export default function DriverHomeScreen({ navigation }: any) {
       </Card>
 
       <Row gap={space.xs} align="stretch" style={{ marginTop: space.md }}>
-        <Stat label="Today" value={live ? '—' : 'GH₵320'} />
-        <Stat label="Trips" value={live ? '—' : '8'} />
+        <Stat label="Today" value={live ? (today ? `GH₵${Math.round(today.earnings)}` : '—') : 'GH₵320'} />
+        <Stat label="Trips today" value={live ? (today ? String(today.trips) : '—') : '8'} />
         <Stat label="Rating" value={(user?.rating ?? 4.8).toFixed(1)} />
       </Row>
 
-      <View style={styles.navRow}>
-        {nav.map((n) => (
-          <Pressable key={n.label} onPress={n.go} style={({ hovered }: any) => [styles.navItem, hovered && { borderColor: colors.borderStrong }]}>
-            <IconTile icon={n.icon} tone="gold" size={40} />
-            <Txt variant="smallStrong">{n.label}</Txt>
-          </Pressable>
-        ))}
-      </View>
 
       <SectionHeader title={online ? `Requests (${requests.length})` : 'Requests'} action={online && live ? 'Refresh' : undefined} onAction={loadQueue} />
       {!online ? (

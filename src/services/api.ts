@@ -51,6 +51,18 @@ export const registerUser = (data: {
   idType: string; idNumber: string; registrationToken: string;
 }) => api.post('/auth/register', data);
 
+export const getMe = () => api.get('/auth/me');
+
+export const driverSendOTP = (phone: string) => api.post('/auth/driver/send-otp', { phone });
+
+export const driverVerifyOTP = (phone: string, otp: string) => api.post('/auth/driver/verify-otp', { phone, otp });
+
+export const registerDriver = (data: {
+  name: string; phone: string; email?: string; idType: string; idNumber: string;
+  licenseNumber: string; registrationToken: string;
+  vehicle: { vehicleType: string; make: string; model: string; year: number; color: string; plateNumber: string };
+}) => api.post('/auth/driver/register', data);
+
 export const updatePushToken = (pushToken: string) =>
   api.put('/auth/push-token', { pushToken });
 

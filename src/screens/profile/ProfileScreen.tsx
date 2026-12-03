@@ -53,14 +53,17 @@ export default function ProfileScreen({ navigation }: any) {
   const displayName = user?.name ?? 'Rider';
   const idLabel = user?.idType === 'ghana_card' ? 'Ghana Card' : user?.idType ? "Voter's ID" : null;
 
+  const isDriver = user?.role === 'driver';
   const menu: MenuEntry[] = [
-    { icon: 'award', label: 'Rewards', subtitle: 'Points, tiers and perks', screen: 'Loyalty', tone: 'gold' },
-    { icon: 'gift', label: 'Refer a friend', subtitle: 'Give GH₵10, get GH₵10', screen: 'Referral', tone: 'gold' },
+    ...(isDriver ? [] : [
+      { icon: 'award' as IconName, label: 'Rewards', subtitle: 'Points, tiers and perks', screen: 'Loyalty', tone: 'gold' as const },
+      { icon: 'gift' as IconName, label: 'Refer a friend', subtitle: 'Give GH₵10, get GH₵10', screen: 'Referral', tone: 'gold' as const },
+    ]),
     { icon: 'bell', label: 'Notifications', screen: 'Notifications' },
     { icon: 'shield', label: 'Safety', subtitle: 'Emergency contacts and SOS', screen: 'SOS' },
     { icon: 'settings', label: 'Settings', screen: 'Settings' },
     // Admin Dashboard is mock-only with no role check: dev builds only until admin roles exist.
-    ...(DEMO_FALLBACKS ? [{ icon: 'dashboard' as IconName, label: 'Admin dashboard', subtitle: 'Dev only', screen: 'AdminDashboard' }] : []),
+    ...(DEMO_FALLBACKS && !isDriver ? [{ icon: 'dashboard' as IconName, label: 'Admin dashboard', subtitle: 'Dev only', screen: 'AdminDashboard' }] : []),
   ];
 
   const header = (
@@ -74,7 +77,10 @@ export default function ProfileScreen({ navigation }: any) {
         <Txt variant="small">{user?.phone}</Txt>
         <Row gap={space.xs} style={{ marginTop: 4, flexWrap: 'wrap' }}>
           <Badge label={`${(user?.rating ?? 5).toFixed(1)} rating`} tone="gold" icon="star" />
-          {idLabel ? <Badge label="ID verified" tone="success" icon="check" /> : null}
+          {isDriver
+            ? <Badge label={user?.applicationStatus === 'approved' ? 'Approved driver' : user?.applicationStatus === 'rejected' ? 'Not approved' : 'Under review'}
+                tone={user?.applicationStatus === 'approved' ? 'success' : user?.applicationStatus === 'rejected' ? 'danger' : 'warning'} />
+            : idLabel ? <Badge label="ID verified" tone="success" icon="check" /> : null}
         </Row>
       </View>
     </Card>
@@ -107,13 +113,31 @@ export default function ProfileScreen({ navigation }: any) {
         )}
       </Card>
 
-      <SectionHeader title="Saved places" />
-      <Card style={{ gap: space.md }}>
+      {isDriver ? (
+        <>
+          <SectionHeader title="Your vehicle" />
+          {(user?.vehicles ?? []).length ? (
+            <ListGroup>
+              {(user?.vehicles ?? []).map((v) => (
+                <ListItem key={v.id} icon={(['saloon', 'suv', 'pickup', 'minivan', 'bus'].includes(v.vehicleType) ? v.vehicleType : 'car') as IconName} tone="gold"
+                  title={`${v.color} ${v.make} ${v.model}`} subtitle={`${v.plateNumber} · ${v.year}`}
+                  right={<Badge label={v.isVerified ? 'Verified' : 'Pending'} tone={v.isVerified ? 'success' : 'warning'} />} />
+              ))}
+            </ListGroup>
+          ) : (
+            <Card variant="flat"><Txt variant="small">No vehicle on file.</Txt></Card>
+          )}
+          {user?.licenseNumber ? <Txt variant="caption" style={{ marginTop: space.xs }}>Licence {user.licenseNumber}</Txt> : null}
+        </>
+      ) : null}
+
+      {isDriver ? null : <SectionHeader title="Saved places" />}
+      {isDriver ? null : <Card style={{ gap: space.md }}>
         <TextField placeholder="Add home address" value={homeAddr} onChangeText={setHomeAddr}
           prefix={<Icon name="home" size={18} color={colors.goldText} />} />
         <TextField placeholder="Add work address" value={workAddr} onChangeText={setWorkAddr}
           prefix={<Icon name="work" size={18} color={colors.goldText} />} />
-      </Card>
+      </Card>}
     </>
   );
 

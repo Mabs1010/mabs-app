@@ -18,3 +18,11 @@ export const DEV_USER: User = {
   idType: 'ghana_card', idNumber: 'GHA-123456789-0',
   idVerified: true, rating: 4.9,
 };
+
+/** Mock driver for the dev-only "skip login" in driver mode. */
+export const DEV_DRIVER: User = {
+  id: 'dev-drv-001', name: 'Kofi Asante', phone: '+233209876543',
+  idType: 'ghana_card', idNumber: 'GHA-987654321-0', idVerified: true, rating: 4.9,
+  role: 'driver', applicationStatus: 'approved', licenseNumber: 'DL-0001234',
+  vehicles: [{ id: 'v1', vehicleType: 'saloon', make: 'Toyota', model: 'Corolla', year: 2021, color: 'Silver', plateNumber: 'GR-2341-21', isVerified: true }],
+};

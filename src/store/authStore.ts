@@ -13,6 +13,27 @@ export interface User {
   idVerified: boolean;
   profilePhoto?: string;
   rating: number;
+  /** 'driver' accounts get the driver app; everything else is a rider. */
+  role?: 'rider' | 'driver';
+  referralCode?: string;
+  walletBalance?: number;
+  totalTrips?: number;
+  // driver-only
+  licenseNumber?: string;
+  applicationStatus?: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string | null;
+  vehicles?: DriverVehicle[];
+}
+
+export interface DriverVehicle {
+  id: string;
+  vehicleType: string;
+  make: string;
+  model: string;
+  year: number;
+  color: string;
+  plateNumber: string;
+  isVerified: boolean;
 }
 
 /**
@@ -20,7 +41,7 @@ export interface User {
  * the app uses camelCase. Storing the raw row left idType/idNumber undefined
  * on the Profile screen.
  */
-export const fromApiUser = (raw: any): User => ({
+export const fromApiUser = (raw: any, role?: 'rider' | 'driver'): User => ({
   id: raw.id,
   name: raw.name ?? '',
   phone: raw.phone ?? '',
@@ -30,6 +51,20 @@ export const fromApiUser = (raw: any): User => ({
   idVerified: raw.idVerified ?? raw.id_verified ?? false,
   profilePhoto: raw.profilePhoto ?? raw.profile_photo ?? undefined,
   rating: Number(raw.rating ?? 5),
+  role: role ?? raw.role ?? 'rider',
+  referralCode: raw.referralCode ?? raw.referral_code ?? undefined,
+  walletBalance: raw.walletBalance ?? (raw.wallet_balance != null ? Number(raw.wallet_balance) : undefined),
+  totalTrips: raw.totalTrips ?? raw.total_trips ?? undefined,
+  licenseNumber: raw.licenseNumber ?? raw.license_number ?? undefined,
+  applicationStatus: raw.applicationStatus ?? raw.application_status ?? undefined,
+  rejectionReason: raw.rejectionReason ?? raw.rejection_reason ?? null,
+  vehicles: (raw.vehicles ?? []).map((v: any) => ({
+    id: v.id,
+    vehicleType: v.vehicleType ?? v.vehicle_type,
+    make: v.make, model: v.model, year: Number(v.year), color: v.color,
+    plateNumber: v.plateNumber ?? v.plate_number,
+    isVerified: v.isVerified ?? v.is_verified ?? false,
+  })),
 });
 
 interface AuthState {
