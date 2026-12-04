@@ -27,6 +27,23 @@ const TILES = process.env.EXPO_PUBLIC_MAP_TILES ?? 'https://tile.openstreetmap.o
 const ATTRIBUTION = process.env.EXPO_PUBLIC_MAP_ATTRIBUTION
   ?? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
+// Tone the standard map down to the MABS palette: mostly neutral, a little
+// warm, softer contrast, so gold/espresso markers and routes stand out. (The
+// phone app does the same with a Google Maps style / Apple's muted map.)
+// Only applied to the default OSM tiles; a custom provider keeps its own look.
+const TONE_TILES = !process.env.EXPO_PUBLIC_MAP_TILES;
+if (typeof document !== 'undefined' && !document.getElementById('mabs-map-css')) {
+  const css = document.createElement('style');
+  css.id = 'mabs-map-css';
+  css.textContent = `
+    .mabs-tiles { filter: grayscale(0.82) sepia(0.28) saturate(1.15) brightness(1.06) contrast(0.9); }
+    .leaflet-container { background: #EFEAE2; font-family: inherit; }
+    .leaflet-control-attribution { background: rgba(250,247,242,0.8) !important; color: #8C7B6E; font-size: 10px; }
+    .leaflet-control-attribution a { color: #8A6200; }
+  `;
+  document.head.appendChild(css);
+}
+
 const MapCtx = createContext<L.Map | null>(null);
 
 const zoomFor = (r: Region, heightPx: number) => {
@@ -54,7 +71,7 @@ export function SafeMapView(props: {
     if (!el) return;
     try {
       const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true });
-      L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19, subdomains: 'abc' }).addTo(m);
+      L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19, subdomains: 'abc', className: TONE_TILES ? 'mabs-tiles' : '' }).addTo(m);
       m.attributionControl.setPrefix(false);
       m.setView([r.latitude, r.longitude], zoomFor(r, el.clientHeight));
       setMap(m);

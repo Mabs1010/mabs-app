@@ -13,7 +13,7 @@ import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import { addressFor } from '../../services/geo';
 import {
-  Alert, colors, Icon, IconButton, IconName, radius, Row, shadow, space, Txt, useResponsive,
+  Alert, colors, FadeIn, Icon, IconButton, IconName, radius, Row, shadow, space, Txt, useResponsive,
 } from '../../ui';
 import { useT } from '../../i18n';
 
@@ -46,26 +46,23 @@ const pin = StyleSheet.create({
 });
 
 // ── Service tiles ────────────────────────────────────────────────────────────
-function ServiceTile({ icon, title, subtitle, onPress, dark, compact }: {
-  icon: IconName; title: string; subtitle: string; onPress: () => void; dark?: boolean; compact?: boolean;
+function ServiceTile({ icon, title, subtitle, onPress, dark }: {
+  icon: IconName; title: string; subtitle: string; onPress: () => void; dark?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       style={({ pressed, hovered }: any) => [
-        styles.service, dark ? styles.serviceDark : styles.serviceLight, compact && { minHeight: 104, gap: space.sm },
-        (pressed || hovered) && { transform: [{ translateY: -1 }], opacity: 0.94 },
+        styles.service, dark ? styles.serviceDark : styles.serviceLight,
+        (pressed || hovered) && { transform: [{ scale: 0.985 }], opacity: 0.95 },
       ]}>
-      <View style={[styles.serviceIcon, { backgroundColor: dark ? 'rgba(212,160,23,0.16)' : colors.surface }]}>
-        <Icon name={icon} size={22} color={dark ? colors.gold : colors.espresso} />
+      <View style={[styles.serviceIcon, { backgroundColor: dark ? 'rgba(212,160,23,0.16)' : 'rgba(255,255,255,0.55)' }]}>
+        <Icon name={icon} size={20} color={dark ? colors.gold : colors.espresso} />
       </View>
-      <View>
+      <View style={{ flex: 1 }}>
         <Txt variant="h3" color={dark ? colors.onDark : colors.espresso}>{title}</Txt>
-        <Txt variant="caption" color={dark ? colors.onDarkSoft : 'rgba(36,20,10,0.72)'}>{subtitle}</Txt>
-      </View>
-      <View style={styles.serviceArrow}>
-        <Icon name="arrow-up-right" size={16} color={dark ? colors.onDarkSoft : colors.espresso} />
+        <Txt variant="caption" numberOfLines={2} color={dark ? colors.onDarkSoft : 'rgba(36,20,10,0.72)'}>{subtitle}</Txt>
       </View>
     </Pressable>
   );
@@ -77,7 +74,7 @@ function Shortcut({ icon, label, onPress }: { icon: IconName; label: string; onP
       {({ pressed, hovered }: any) => (
         <>
           <View style={[styles.shortcutIcon, (pressed || hovered) && { backgroundColor: colors.goldSoft, borderColor: colors.goldBorder }]}>
-            <Icon name={icon} size={20} color={colors.ink} />
+            <Icon name={icon} size={19} color={colors.ink} />
           </View>
           <Txt variant="caption" color={colors.inkSoft} align="center" numberOfLines={1}>{label}</Txt>
         </>
@@ -167,9 +164,18 @@ export default function HomeScreen({ navigation }: any) {
   const hour = new Date().getHours();
   const greeting = t(hour < 12 ? 'greet.morning' : hour < 17 ? 'greet.afternoon' : 'greet.evening');
 
+  const savedPlaces = (['home', 'work'] as const)
+    .filter((k) => user?.savedPlaces?.[k])
+    .map((k) => ({ key: k, label: k === 'home' ? 'Home' : 'Work', place: user!.savedPlaces![k]! }));
+
   const panel = (
-    <View style={{ gap: space.lg }}>
+    <View style={{ gap: space.md }}>
+      <FadeIn index={0}>
+        <Txt variant="caption" color={colors.muted}>{greeting}{user?.name ? `, ${firstName}` : ''}</Txt>
+        <Txt variant="h2" style={{ marginTop: 2 }}>{t('home.headed').replace(/\s+/g, ' ')}</Txt>
+      </FadeIn>
       {/* Search */}
+      <FadeIn index={1}>
       <Pressable
         onPress={() => navigation.navigate('BookRide')}
         accessibilityRole="search"
@@ -182,23 +188,44 @@ export default function HomeScreen({ navigation }: any) {
           <Icon name="chevron-down" size={14} color={colors.ink} />
         </Pressable>
       </Pressable>
+      {/* Saved places: one tap to choosing a ride */}
+      {savedPlaces.length ? (
+        <Row gap={space.xs} style={{ marginTop: space.xs }}>
+          {savedPlaces.map((p) => (
+            <Pressable
+              key={p.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Ride to ${p.label}`}
+              onPress={() => navigation.navigate('BookRide', { goTo: { id: `saved-${p.key}`, name: p.label, address: p.place.address, latitude: p.place.latitude, longitude: p.place.longitude } })}
+              style={({ hovered }: any) => [styles.placeChip, hovered && { borderColor: colors.borderStrong }]}>
+              <Icon name={p.key} size={15} color={colors.goldText} />
+              <Txt variant="smallStrong">{p.label}</Txt>
+            </Pressable>
+          ))}
+        </Row>
+      ) : null}
+      </FadeIn>
 
       {/* Services */}
+      <FadeIn index={2}>
       <Row gap={space.sm} align="stretch">
-        <ServiceTile compact={compact} icon="car" title={t('home.ride')} subtitle={t('home.rideSub')} onPress={() => navigation.navigate('BookRide')} />
-        <ServiceTile compact={compact} icon="route" title={t('home.hire')} subtitle={t('home.hireSub')} onPress={() => navigation.navigate('Hire')} dark />
+        <ServiceTile icon="car" title={t('home.ride')} subtitle={t('home.rideSub')} onPress={() => navigation.navigate('BookRide')} />
+        <ServiceTile icon="route" title={t('home.hire')} subtitle={t('home.hireSub')} onPress={() => navigation.navigate('Hire')} dark />
       </Row>
+      </FadeIn>
 
       {/* Shortcuts */}
+      <FadeIn index={3}>
       <Row justify="space-between" gap={space.xs}>
         <Shortcut icon="calendar" label={t('home.schedule')} onPress={() => navigation.navigate('ScheduleRide')} />
         <Shortcut icon="pin" label={t('home.multiStop')} onPress={() => navigation.navigate('MultiStop')} />
         <Shortcut icon="saloon" label={t('home.cars')} onPress={() => navigation.navigate('AvailableCars')} />
         <Shortcut icon="shield" label={t('home.safety')} onPress={() => navigation.navigate('SOS')} />
       </Row>
+      </FadeIn>
 
-      {/* Nearby */}
-      {compact ? null : <Pressable onPress={() => navigation.navigate('AvailableCars')} style={styles.nearby}>
+      {/* Nearby (desktop panel only — on phones it floats over the map) */}
+      {!isDesktop ? null : <Pressable onPress={() => navigation.navigate('AvailableCars')} style={styles.nearby}>
         <View style={styles.avatars}>
           {driverNames.slice(0, 3).map((n, i) => (
             <View key={n + i} style={[styles.avatarRing, { marginLeft: i === 0 ? 0 : -10 }]}>
@@ -217,7 +244,7 @@ export default function HomeScreen({ navigation }: any) {
   );
 
   const map = (
-    <SafeMapView style={StyleSheet.absoluteFill} region={region} showsUserLocation centerOffsetY={isDesktop ? 0 : -Math.min(230, height * (compact ? 0.33 : 0.27))}>
+    <SafeMapView style={StyleSheet.absoluteFill} region={region} showsUserLocation centerOffsetY={isDesktop ? 0 : -Math.min(210, height * (compact ? 0.3 : 0.24))}>
       {mapDrivers.map((d) => (
         <SafeMarker key={d.id} coordinate={{ latitude: d.latitude, longitude: d.longitude }} title={d.name}>
           <DriverMapPin />
@@ -262,19 +289,31 @@ export default function HomeScreen({ navigation }: any) {
   return (
     <View style={styles.container}>
       {map}
+      {/* Just two floating buttons over the map: more map, less chrome. */}
       <View style={[styles.topBar, { top: insets.top + space.sm }]}>
-        <View style={styles.topCard}>{header()}</View>
+        <Row justify="space-between" style={{ width: '100%', maxWidth: 560 }}>
+          <Pressable onPress={() => navigation.navigate('Profile')} accessibilityLabel="Account" style={styles.floatAvatar}>
+            <AnimatedAvatar name={user?.name ?? 'Rider'} photoUri={(user as any)?.profilePhoto} size={40} />
+          </Pressable>
+          <View style={styles.floatBtn}>
+            <IconButton icon="bell" badge={unread > 0} onPress={() => navigation.navigate('Notifications')} accessibilityLabel={unread ? `Notifications, ${unread} unread` : 'Notifications'} />
+          </View>
+        </Row>
       </View>
 
       <Animated.View style={[styles.sheetWrap, {
         opacity: sheetIn,
         transform: [{ translateY: sheetIn.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }],
       }]}>
-        {compact ? null : (
-          <View style={styles.locRow}>
+        <View style={styles.locRow}>
+          <Pressable onPress={() => navigation.navigate('AvailableCars')} accessibilityRole="button" style={styles.nearbyPill}>
+            <View style={[styles.pillDot, driverCount === 0 && { backgroundColor: colors.warning }]} />
+            <Txt variant="smallStrong">{driverCount > 0 ? t('home.driversNearby', { n: driverCount }) : t('home.looking')}</Txt>
+          </Pressable>
+          <View style={styles.floatBtn}>
             <IconButton icon="locate" onPress={initLocation} accessibilityLabel="Re-centre map" />
           </View>
-        )}
+        </View>
         <View style={styles.sheet}>
           <View style={styles.handle} />
           {panel}
@@ -287,13 +326,20 @@ export default function HomeScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   topBar: { position: 'absolute', left: 0, right: 0, paddingHorizontal: space.md, alignItems: 'center' },
-  topCard: {
-    width: '100%', maxWidth: 560, backgroundColor: colors.surface, borderRadius: radius.lg,
-    paddingVertical: space.xs, paddingLeft: space.xs, paddingRight: space.xs, ...shadow.md,
+  floatAvatar: { borderRadius: 24, borderWidth: 3, borderColor: colors.surface, ...shadow.md },
+  floatBtn: { borderRadius: 24, ...shadow.md },
+  nearbyPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 14,
+    borderRadius: radius.pill, backgroundColor: colors.surface, ...shadow.md,
+  },
+  pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success },
+  placeChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12,
+    borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
   },
   avatarBtn: { borderRadius: 22 },
   sheetWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
-  locRow: { width: '100%', maxWidth: 560, alignItems: 'flex-end', paddingHorizontal: space.md, marginBottom: space.sm },
+  locRow: { width: '100%', maxWidth: 560, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, marginBottom: space.sm },
   sheet: {
     width: '100%', maxWidth: 560, backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
     paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: 104, ...shadow.lg,
@@ -307,14 +353,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, paddingHorizontal: 12,
     borderRadius: radius.pill, backgroundColor: colors.surface, ...shadow.sm,
   },
-  service: { flex: 1, minHeight: 128, borderRadius: radius.lg, padding: space.md, justifyContent: 'space-between', gap: space.md },
+  service: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 72, borderRadius: radius.lg, padding: space.sm, gap: space.sm },
   serviceLight: { backgroundColor: colors.gold },
   serviceDark: { backgroundColor: colors.espresso },
-  serviceIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  serviceArrow: { position: 'absolute', top: space.md, right: space.md },
+  serviceIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   shortcut: { flex: 1, alignItems: 'center', gap: 6 },
   shortcutIcon: {
-    width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
+    width: 52, height: 52, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
   },
   nearby: {

@@ -6,6 +6,7 @@ import { VEHICLE_TYPES } from '../../utils/constants';
 import {
   Alert, Badge, Button, colors, fonts, Icon, IconButton, IconTile, KeyValue, ListGroup, ListItem, radius,
   Row, SectionHeader, shadow, space, TextField, Txt, useResponsive,
+ VehicleArt,
 } from '../../ui';
 import { useRideStore } from '../../store/rideStore';
 import { useAuthStore } from '../../store/authStore';
@@ -135,6 +136,12 @@ export default function BookRideScreen({ navigation, route }: any) {
       setLoading(false);
     }
   };
+
+  // Home's saved-place shortcuts (Home / Work) jump straight to choosing a ride.
+  useEffect(() => {
+    const goTo: PlaceResult | undefined = route?.params?.goTo;
+    if (goTo) selectDestination(goTo);
+  }, []);
 
   const selectVehicle = (vehicleId: string) => {
     setVehicleType(vehicleId);
@@ -281,7 +288,7 @@ export default function BookRideScreen({ navigation, route }: any) {
               accessibilityRole="radio"
               accessibilityState={{ selected: active }}
               style={({ hovered }: any) => [styles.vehicle, active && styles.vehicleActive, !active && hovered && { borderColor: colors.borderStrong }]}>
-              <IconTile icon={v.icon} tone={active ? 'dark' : 'neutral'} size={46} />
+              <View style={styles.vehicleArt}><VehicleArt type={v.id} width={68} paint={active ? colors.gold : '#D9CBB4'} /></View>
               <View style={{ flex: 1 }}>
                 <Row gap={6}>
                   <Txt variant="bodyStrong">{v.name}</Txt>
@@ -402,6 +409,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface,
   },
   vehicleActive: { borderColor: colors.gold, backgroundColor: colors.goldSoft },
+  vehicleArt: { width: 72, height: 40, alignItems: 'center', justifyContent: 'center' },
   fareCard: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, paddingHorizontal: space.lg, paddingVertical: space.sm },
   fareDivider: { height: 1, backgroundColor: colors.border, marginVertical: space.xs },
   footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, paddingTop: space.sm, paddingHorizontal: space.lg },

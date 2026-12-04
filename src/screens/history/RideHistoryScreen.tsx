@@ -9,7 +9,7 @@ import { MOCK_RIDE_HISTORY } from '../../utils/mockData';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
-  Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconTile, Row, Screen, SectionHeader, Segmented, space, Stars, Stat, Txt, useResponsive,
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, FadeIn, Icon, IconTile, Row, Screen, SectionHeader, Segmented, SkeletonRow, space, Stars, Stat, Txt, useResponsive,
 } from '../../ui';
 
 type HistoryRide = typeof MOCK_RIDE_HISTORY[number];
@@ -166,6 +166,8 @@ export default function RideHistoryScreen({ navigation }: any) {
   const [filter, setFilter] = useState<'all' | 'completed' | 'cancelled'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [upcoming, setUpcoming] = useState<any[]>([]);
+  // Placeholders until the first load, instead of flashing "No trips yet".
+  const [loading, setLoading] = useState(isLiveSession());
 
   const load = () => Promise.all([
     getRideHistory()
@@ -191,7 +193,7 @@ export default function RideHistoryScreen({ navigation }: any) {
     if (!(await resumeRide(id))) Alert.alert('Ride ended', 'This ride is no longer active.');
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load().finally(() => setLoading(false)); }, []);
 
   const completed = rides.filter((r) => r.status === 'completed');
   const totalSpent = completed.reduce((s, r) => s + r.amount, 0);
@@ -254,7 +256,9 @@ export default function RideHistoryScreen({ navigation }: any) {
         />
       </View>
 
-      {shown.length === 0 ? (
+      {loading && rides.length === 0 ? (
+        <View style={styles.list}>{[0, 1, 2, 3].map((i) => <SkeletonRow key={i} />)}</View>
+      ) : shown.length === 0 ? (
         <EmptyState
           icon="route"
           title={rides.length ? 'Nothing here' : 'No trips yet'}
@@ -264,11 +268,11 @@ export default function RideHistoryScreen({ navigation }: any) {
         />
       ) : (
         <View style={[styles.list, isTablet && styles.grid]}>
-          {shown.map((item) => (
-            <View key={item.id} style={isTablet ? { width: '48.5%' } : undefined}>
+          {shown.map((item, i) => (
+            <FadeIn key={item.id} index={Math.min(i, 8)} style={isTablet ? { width: '48.5%' } : undefined}>
               <RideCard item={item} onRebook={() => navigation.navigate('BookRide', { rebook: item })}
                 onTrack={isDriver ? undefined : () => track(item.id)} />
-            </View>
+            </FadeIn>
           ))}
         </View>
       )}
