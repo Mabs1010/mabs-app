@@ -72,6 +72,8 @@ export function SafeMapView({
       showsCompass={false}
       toolbarEnabled={false}
       customMapStyle={Platform.OS === 'android' ? MAP_STYLE : undefined}
+      // iOS (Apple Maps): the muted style keeps the map calm under our markers.
+      mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
       mapPadding={padding}
       onMapReady={() => setReady(true)}
       {...rest}>

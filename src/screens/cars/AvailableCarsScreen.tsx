@@ -6,6 +6,7 @@ import { DEMO_FALLBACKS } from '../../utils/devMode';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import {
   AppBar, Badge, Button, Card, Chip, colors, EmptyState, Icon, IconTile, radius, Row, Screen, space, Txt, useResponsive,
+ VehicleArt,
 } from '../../ui';
 
 const USE_CASES: { id: string; label: string; match: string[] }[] = [
@@ -23,7 +24,7 @@ function CarCard({ item, onBook }: { item: MockDriver; onBook: () => void }) {
   return (
     <Card style={[styles.card, !item.available && { opacity: 0.6 }]}>
       <Row gap={space.sm} align="flex-start">
-        <IconTile icon={vt.icon} tone={item.available ? 'gold' : 'neutral'} size={48} />
+        <View style={styles.art}><VehicleArt type={vt.id} width={76} paint={paint.dot} muted={!item.available} /></View>
         <View style={{ flex: 1, gap: 2 }}>
           <Txt variant="bodyStrong" numberOfLines={1}>{item.make} {item.model}</Txt>
           <Row gap={6}>
@@ -122,6 +123,7 @@ export default function AvailableCarsScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+  art: { width: 80, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#F6F1E9' },
   chips: { gap: space.xs, paddingRight: space.lg },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.lg },
   card: { height: '100%' },

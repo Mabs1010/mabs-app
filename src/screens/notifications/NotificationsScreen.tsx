@@ -5,7 +5,7 @@ import { DEMO_FALLBACKS } from '../../utils/devMode';
 import { getNotifications, markNotificationsRead } from '../../services/api';
 import { isLiveSession } from '../../services/socket';
 import { openFromNotification } from '../../navigation/navigationRef';
-import { AppBar, Button, colors, EmptyState, IconName, IconTile, radius, Row, Screen, space, Tone, Txt } from '../../ui';
+import { AppBar, Button, colors, EmptyState, FadeIn, IconName, IconTile, radius, Row, Screen, SkeletonRow, space, Tone, Txt } from '../../ui';
 
 interface Notification {
   id: string;
@@ -48,6 +48,7 @@ export default function NotificationsScreen({ navigation }: any) {
   const live = isLiveSession();
   const [items, setItems] = useState<Notification[]>(live ? [] : DEMO_FALLBACKS ? DEMO : []);
   const [refreshing, setRefreshing] = useState(false);
+  const [loaded, setLoaded] = useState(!live);
   const unread = items.filter((n) => !n.read).length;
 
   const load = useCallback(async () => {
@@ -57,7 +58,7 @@ export default function NotificationsScreen({ navigation }: any) {
       setItems((res.data?.notifications ?? []).map((n: any) => ({
         id: n.id, type: n.type, title: n.title, body: n.body, time: timeAgo(n.created_at), read: !!n.read_at, data: n.data,
       })));
-    } catch { /* keep list */ }
+    } catch { /* keep list */ } finally { setLoaded(true); }
   }, [live]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -83,15 +84,17 @@ export default function NotificationsScreen({ navigation }: any) {
           right={unread ? <Button title="Mark all read" variant="ghost" size="sm" full={false} onPress={markAll} /> : undefined}
         />
       }>
-      {items.length === 0 ? (
+      {!loaded && items.length === 0 ? (
+        <View>{[0, 1, 2, 3, 4].map((i) => <SkeletonRow key={i} />)}</View>
+      ) : items.length === 0 ? (
         <EmptyState icon="bell" title="No notifications" message="Trip updates, payments and offers will show up here." />
       ) : (
         <View style={{ gap: space.xs }}>
-          {items.map((n) => {
+          {items.map((n, i) => {
             const t = TYPE[n.type] ?? TYPE.system;
             return (
+              <FadeIn key={n.id} index={Math.min(i, 8)}>
               <Pressable
-                key={n.id}
                 onPress={() => open(n)}
                 style={({ hovered }: any) => [styles.item, !n.read && styles.unread, hovered && { borderColor: colors.borderStrong }]}>
                 <IconTile icon={t.icon} tone={t.tone} size={42} />
@@ -104,6 +107,7 @@ export default function NotificationsScreen({ navigation }: any) {
                 </View>
                 {!n.read ? <View style={styles.dot} /> : null}
               </Pressable>
+              </FadeIn>
             );
           })}
         </View>

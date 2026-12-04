@@ -401,8 +401,8 @@ export function Badge({ label, tone = 'neutral', icon }: { label: string; tone?:
 }
 
 // ── Radio row ───────────────────────────────────────────────────────────────
-export function RadioRow({ icon, title, subtitle, selected, onPress }: {
-  icon?: IconName; title: string; subtitle?: string; selected: boolean; onPress: () => void;
+export function RadioRow({ icon, leading, title, subtitle, selected, onPress }: {
+  icon?: IconName; leading?: React.ReactNode; title: string; subtitle?: string; selected: boolean; onPress: () => void;
 }) {
   return (
     <Pressable
@@ -410,7 +410,7 @@ export function RadioRow({ icon, title, subtitle, selected, onPress }: {
       accessibilityRole="radio"
       accessibilityState={{ selected }}
       style={(s: PressState) => [styles.radioRow, selected && styles.radioRowActive, !selected && s.hovered && { borderColor: colors.borderStrong }]}>
-      {icon ? <IconTile icon={icon} tone={selected ? 'gold' : 'neutral'} size={38} /> : null}
+      {leading ?? (icon ? <IconTile icon={icon} tone={selected ? 'gold' : 'neutral'} size={38} /> : null)}
       <View style={{ flex: 1 }}>
         <Txt variant="bodyStrong">{title}</Txt>
         {subtitle ? <Txt variant="small">{subtitle}</Txt> : null}

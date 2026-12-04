@@ -6,6 +6,7 @@ import { parseDMY, isValidTime } from '../../utils/date';
 import {
   Alert, AppBar, Button, Card, colors, Icon, IconButton, IconTile, KeyValue, radius, RadioRow, Row, Screen,
   SectionHeader, Segmented, shadow, space, TextField, Txt, useResponsive,
+ VehicleArt,
 } from '../../ui';
 
 function calcPrice(vehicle: VehicleType, km: number, days: number, mode: 'short' | 'long'): number {
@@ -213,7 +214,7 @@ export default function HireScreen({ navigation, route }: any) {
             {VEHICLE_TYPES.map((v) => (
               <RadioRow
                 key={v.id}
-                icon={v.icon}
+                leading={<View style={{ width: 64, alignItems: 'center' }}><VehicleArt type={v.id} width={60} paint={selectedVehicle.id === v.id ? colors.gold : '#D9CBB4'} /></View>}
                 title={v.name}
                 subtitle={`${v.seats} seats · GH₵${tripMode === 'long' ? `${v.pricePerDay}/day` : `${v.baseFare} + ${v.pricePerKm}/km`}`}
                 selected={selectedVehicle.id === v.id}
