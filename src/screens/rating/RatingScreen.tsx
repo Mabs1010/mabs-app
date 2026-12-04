@@ -1,146 +1,109 @@
-import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  TextInput, Alert,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useRideStore } from '../../store/rideStore';
 import { useLoyaltyStore } from '../../store/loyaltyStore';
+import AnimatedAvatar from '../../components/AnimatedAvatar';
+import { rateRide } from '../../services/api';
+import { Alert, Button, Card, Chip, colors, Icon, Screen, space, TextField, Txt } from '../../ui';
 
-const QUICK_FEEDBACK = [
-  'Great driver', 'Very punctual', 'Clean vehicle',
-  'Safe driving', 'Friendly', 'Good music',
-];
+const QUICK_FEEDBACK = ['Great driver', 'On time', 'Clean car', 'Safe driving', 'Friendly', 'Good music'];
+const NEEDS_WORK = ['Late pickup', 'Unsafe driving', 'Dirty car', 'Rude', 'Wrong route'];
+const RATING_LABELS = ['Tap a star to rate', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
+
+function StarButton({ active, onPress, index }: { active: boolean; onPress: () => void; index: number }) {
+  const scale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.spring(scale, { toValue: active ? 1.12 : 1, useNativeDriver: true, tension: 140, friction: 6 }).start();
+  }, [active]);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${index} star${index > 1 ? 's' : ''}`} hitSlop={4}>
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <Icon name="star" size={44} color={active ? colors.star : colors.borderStrong} fill={active ? colors.star : colors.surfaceAlt} strokeWidth={1.6} />
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 export default function RatingScreen({ navigation }: any) {
-  const { driver, resetRide, estimatedPrice } = useRideStore();
-  const { addPoints } = useLoyaltyStore();
+  const { driver, resetRide, estimatedPrice, rideId } = useRideStore();
+  const { addPoints, loadPoints } = useLoyaltyStore();
   const [rating, setRating] = useState(0);
-  const [hovered, setHovered] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const driverName = driver?.name ?? 'your driver';
 
-  const toggleFeedback = (item: string) => {
-    setSelected((prev) =>
-      prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item]
-    );
+  const finish = () => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] }); };
+
+  const toggle = (item: string) =>
+    setSelected((prev) => (prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item]));
+
+  const handleSubmit = async () => {
+    if (rating === 0 || submitting) return;
+    if (rideId) {
+      setSubmitting(true);
+      try {
+        const fullComment = [selected.join(', '), comment.trim()].filter(Boolean).join(' — ');
+        await rateRide(rideId, rating, fullComment || undefined);
+      } catch (err: any) {
+        setSubmitting(false);
+        Alert.alert('Could not submit rating', err?.response?.data?.error ?? 'Please try again.');
+        return;
+      }
+    }
+    // Live accounts: the server awarded ride points at completion and 5 for this rating.
+    const points = rideId ? Math.floor(estimatedPrice || 0) + 5 : Math.floor(estimatedPrice || 20) + 5;
+    if (rideId) loadPoints(); else addPoints(points);
+    Alert.alert('Thanks for your feedback', `You earned ${points} loyalty points on this trip.`, [{ text: 'Done', onPress: finish }]);
   };
 
-  const handleSubmit = () => {
-    if (rating === 0) { Alert.alert('Please rate your driver'); return; }
-    // Award loyalty points: 1pt per GH₵1 + 5pts for rating
-    const ridePoints = Math.floor(estimatedPrice || 20);
-    const ratingBonus = 5;
-    addPoints(ridePoints + ratingBonus);
-    Alert.alert(
-      'Thank you! 🎉',
-      `Your rating has been submitted.\n+${ridePoints + ratingBonus} loyalty points earned!`,
-      [{ text: 'OK', onPress: () => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] }); } }],
-    );
-  };
+  const chips = rating >= 4 ? QUICK_FEEDBACK : NEEDS_WORK;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.driverCard}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>👤</Text></View>
-        <Text style={styles.driverName}>{driver?.name ?? 'Your Driver'}</Text>
-        <Text style={styles.driverVehicle}>
-          {driver?.vehicleColor} {driver?.vehicleMake} · {driver?.plateNumber}
-        </Text>
-      </View>
-
-      <Text style={styles.question}>How was your ride?</Text>
-
-      {/* Star rating */}
-      <View style={styles.starsRow}>
-        {[1, 2, 3, 4, 5].map((s) => (
-          <TouchableOpacity
-            key={s}
-            onPress={() => setRating(s)}
-            onPressIn={() => setHovered(s)}
-            onPressOut={() => setHovered(0)}>
-            <Text style={[styles.star, (hovered || rating) >= s && styles.starActive]}>★</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <Text style={styles.ratingLabel}>
-        {rating === 0 ? 'Tap to rate' : ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent!'][rating]}
-      </Text>
-
-      {/* Quick feedback chips */}
-      {rating >= 4 && (
-        <View style={styles.feedbackSection}>
-          <Text style={styles.feedbackTitle}>What went well?</Text>
-          <View style={styles.chipsRow}>
-            {QUICK_FEEDBACK.map((item) => (
-              <TouchableOpacity
-                key={item}
-                style={[styles.chip, selected.includes(item) && styles.chipActive]}
-                onPress={() => toggleFeedback(item)}>
-                <Text style={[styles.chipText, selected.includes(item) && styles.chipTextActive]}>
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+    <Screen
+      width="narrow"
+      footer={
+        <View style={{ gap: 2 }}>
+          <Button title="Submit rating" onPress={handleSubmit} loading={submitting} disabled={rating === 0} />
+          <Button title="Skip for now" variant="ghost" size="md" onPress={finish} />
         </View>
-      )}
+      }>
+      <View style={styles.hero}>
+        <AnimatedAvatar name={driver?.name ?? 'Driver'} size={84} />
+        <Txt variant="h1" align="center" style={{ marginTop: space.md }}>How was your trip?</Txt>
+        <Txt variant="body" color={colors.inkSoft} align="center">
+          Rate {driverName}
+          {driver?.plateNumber ? ` · ${driver.vehicleMake ?? ''} ${driver.plateNumber}` : ''}
+        </Txt>
+      </View>
 
-      {/* Comment */}
-      <TextInput
-        style={styles.commentInput}
-        placeholder="Add a comment (optional)..."
-        value={comment}
-        onChangeText={setComment}
-        multiline
-        numberOfLines={3}
-      />
+      <Card style={{ alignItems: 'center', paddingVertical: space.xl }}>
+        <View style={styles.stars}>
+          {[1, 2, 3, 4, 5].map((s) => (
+            <StarButton key={s} index={s} active={rating >= s} onPress={() => { setRating(s); setSelected([]); }} />
+          ))}
+        </View>
+        <Txt variant="h3" color={rating ? colors.ink : colors.muted} style={{ marginTop: space.md }}>{RATING_LABELS[rating]}</Txt>
+        {estimatedPrice ? <Txt variant="caption" style={{ marginTop: 4 }}>Trip fare GH₵{estimatedPrice}</Txt> : null}
+      </Card>
 
-      <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit}>
-        <Text style={styles.submitBtnText}>Submit Rating</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity onPress={() => { resetRide(); navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] }); }}>
-        <Text style={styles.skipText}>Skip</Text>
-      </TouchableOpacity>
-    </View>
+      {rating > 0 ? (
+        <>
+          <Txt variant="h3" style={{ marginTop: space.xl, marginBottom: space.sm }}>
+            {rating >= 4 ? 'What went well?' : 'What could be better?'}
+          </Txt>
+          <View style={styles.chips}>
+            {chips.map((c) => <Chip key={c} label={c} icon={selected.includes(c) ? 'check' : undefined} selected={selected.includes(c)} onPress={() => toggle(c)} />)}
+          </View>
+          <TextField placeholder="Anything else? (optional)" multiline value={comment} onChangeText={setComment} style={{ marginTop: space.lg }} />
+        </>
+      ) : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white, padding: 24, paddingTop: 60, alignItems: 'center' },
-  driverCard: { alignItems: 'center', marginBottom: 32 },
-  avatar: {
-    width: 80, height: 80, borderRadius: 40,
-    backgroundColor: COLORS.lightGray, justifyContent: 'center', alignItems: 'center', marginBottom: 12,
-  },
-  avatarText: { fontSize: 36 },
-  driverName: { fontSize: 20, fontWeight: '800', color: COLORS.text, marginBottom: 4 },
-  driverVehicle: { fontSize: 13, color: COLORS.textLight },
-  question: { fontSize: 18, fontWeight: '700', color: COLORS.text, marginBottom: 20 },
-  starsRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  star: { fontSize: 48, color: COLORS.lightGray },
-  starActive: { color: '#FFB800' },
-  ratingLabel: { fontSize: 16, color: COLORS.textLight, marginBottom: 24, fontWeight: '600' },
-  feedbackSection: { width: '100%', marginBottom: 20 },
-  feedbackTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginBottom: 12 },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: 8,
-  },
-  chipActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  chipText: { fontSize: 13, color: COLORS.textLight, fontWeight: '600' },
-  chipTextActive: { color: COLORS.primary },
-  commentInput: {
-    width: '100%', borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: COLORS.text,
-    minHeight: 80, textAlignVertical: 'top', marginBottom: 24,
-  },
-  submitBtn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 16,
-    paddingHorizontal: 60, marginBottom: 16,
-  },
-  submitBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
-  skipText: { color: COLORS.textLight, fontSize: 14 },
+  hero: { alignItems: 'center', paddingTop: space.xl, paddingBottom: space.xl, gap: 2 },
+  stars: { flexDirection: 'row', gap: space.xs },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
 });

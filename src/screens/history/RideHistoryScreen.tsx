@@ -1,115 +1,293 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshControl, StyleSheet, View } from 'react-native';
+import { cancelHireBooking, cancelRide, getHireBookings, getRideHistory, getScheduledRides } from '../../services/api';
+import { resumeRide } from '../../services/rides';
+import { useAuthStore } from '../../store/authStore';
+import { isLiveSession } from '../../services/socket';
+import { VEHICLE_TYPES } from '../../utils/constants';
+import { MOCK_RIDE_HISTORY } from '../../utils/mockData';
+import AnimatedAvatar from '../../components/AnimatedAvatar';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 import {
-  View, Text, StyleSheet, FlatList,
-  TouchableOpacity, ActivityIndicator,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
-import { getRideHistory } from '../../services/api';
+  Alert, AppBar, Badge, Button, Card, colors, EmptyState, FadeIn, Icon, IconTile, Row, Screen, SectionHeader, Segmented, SkeletonRow, space, Stars, Stat, Txt, useResponsive,
+} from '../../ui';
 
-const MOCK_HISTORY = [
-  { id: 'r1', date: 'Today, 9:14 AM', from: 'East Legon', to: 'Accra Mall', price: 28, status: 'completed', vehicleType: 'MABS Go' },
-  { id: 'r2', date: 'Yesterday, 6:30 PM', from: 'Airport City', to: 'Cantonments', price: 35, status: 'completed', vehicleType: 'MABS Comfort' },
-  { id: 'r3', date: 'Mon, 8:00 AM', from: 'Tema', to: 'Accra Central', price: 55, status: 'completed', vehicleType: 'MABS Go' },
-  { id: 'r4', date: 'Sun, 3:45 PM', from: 'Osu', to: 'Labadi Beach', price: 18, status: 'cancelled', vehicleType: 'MABS Go' },
+type HistoryRide = typeof MOCK_RIDE_HISTORY[number];
+
+/**
+ * The API returns raw ride rows (pickup_address, final_price, drivers.name, …)
+ * but the cards read from/to/amount/driver/rating.
+ */
+const fromApiRide = (r: any): HistoryRide => ({
+  id: r.id,
+  from: r.pickup_address ?? '—',
+  to: r.dest_address ?? '—',
+  date: r.created_at ? new Date(r.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '',
+  amount: Number(r.final_price ?? r.estimated_price ?? 0),
+  status: r.status,
+  driver: r.drivers?.name ?? '—',
+  rating: Number(r.rider_rating ?? 0),
+});
+
+const STATUS: Record<string, { label: string; tone: 'success' | 'danger' | 'info' }> = {
+  completed: { label: 'Completed', tone: 'success' },
+  cancelled: { label: 'Cancelled', tone: 'danger' },
+};
+
+const ACTIVE_STATUSES = ['searching', 'driver_found', 'driver_arriving', 'in_ride'];
+
+function RideCard({ item, onRebook, onTrack }: { item: HistoryRide; onRebook: () => void; onTrack?: () => void }) {
+  const status = STATUS[item.status] ?? { label: 'In progress', tone: 'info' as const };
+  const done = item.status === 'completed';
+  return (
+    <Card>
+      <Row justify="space-between" align="flex-start">
+        <Txt variant="caption">{item.date}</Txt>
+        <Badge label={status.label} tone={status.tone} />
+      </Row>
+
+      <View style={styles.route}>
+        <View style={styles.rail}>
+          <View style={styles.railStart} />
+          <View style={styles.railLine} />
+          <View style={styles.railEnd} />
+        </View>
+        <View style={{ flex: 1, gap: space.sm }}>
+          <Txt variant="bodyStrong" numberOfLines={1}>{item.from}</Txt>
+          <Txt variant="bodyStrong" numberOfLines={1}>{item.to}</Txt>
+        </View>
+        <Txt variant="h3" color={done ? colors.ink : colors.muted} style={!done && { textDecorationLine: 'line-through' }}>GH₵{item.amount}</Txt>
+      </View>
+
+      <Row justify="space-between" style={styles.footer}>
+        {done && item.driver !== '—' ? (
+          <Row gap={space.xs} style={{ flex: 1 }}>
+            <AnimatedAvatar name={item.driver} size={28} />
+            <View>
+              <Txt variant="smallStrong" numberOfLines={1}>{item.driver}</Txt>
+              {item.rating ? <Stars rating={item.rating} size={11} /> : <Txt variant="caption">Not rated</Txt>}
+            </View>
+          </Row>
+        ) : <View style={{ flex: 1 }} />}
+        {onTrack && ACTIVE_STATUSES.includes(item.status)
+          ? <Button title="Track" icon="navigation" variant="dark" size="sm" full={false} onPress={onTrack} />
+          : <Button title="Rebook" icon="refresh" variant="secondary" size="sm" full={false} onPress={onRebook} />}
+      </Row>
+    </Card>
+  );
+}
+
+interface HireItem {
+  id: string; from: string; to: string; vehicleType: string; startDate: string; startTime: string;
+  days: number; tripMode: string; price: number; status: string;
+}
+
+const fromApiHire = (b: any): HireItem => ({
+  id: b.id,
+  from: (b.pickup_address ?? '').split(',')[0] || '—',
+  to: (b.destination_address ?? b.dest_address ?? '').split(',')[0] || '—',
+  vehicleType: b.vehicle_type,
+  startDate: b.start_date,
+  startTime: (b.start_time ?? '').slice(0, 5),
+  days: Number(b.days ?? 1),
+  tripMode: b.trip_mode ?? 'short',
+  price: Number(b.final_price ?? b.estimated_price ?? 0),
+  status: b.status ?? 'pending',
+});
+
+const DEMO_HIRES: HireItem[] = [
+  { id: 'hb1', from: 'Accra', to: 'Kumasi', vehicleType: 'suv', startDate: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10), startTime: '07:00', days: 2, tripMode: 'long', price: 1100, status: 'confirmed' },
+  { id: 'hb2', from: 'Accra', to: 'Cape Coast', vehicleType: 'minivan', startDate: new Date(Date.now() - 12 * 86400e3).toISOString().slice(0, 10), startTime: '06:30', days: 1, tripMode: 'short', price: 650, status: 'completed' },
 ];
 
-export default function RideHistoryScreen({ navigation }: any) {
-  const [rides, setRides] = useState(MOCK_HISTORY);
-  const [loading, setLoading] = useState(false);
+const HIRE_STATUS: Record<string, { label: string; tone: 'success' | 'danger' | 'info' | 'warning' | 'neutral' }> = {
+  pending: { label: 'Awaiting driver', tone: 'warning' },
+  confirmed: { label: 'Confirmed', tone: 'success' },
+  in_progress: { label: 'On the road', tone: 'info' },
+  completed: { label: 'Completed', tone: 'neutral' },
+  cancelled: { label: 'Cancelled', tone: 'danger' },
+};
 
-  useEffect(() => {
-    setLoading(true);
-    getRideHistory()
-      .then((res) => setRides(res.data.rides || MOCK_HISTORY))
-      .catch(() => setRides(MOCK_HISTORY))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const renderItem = ({ item }: any) => (
-    <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('BookRide', { rebook: item })}>
-      <View style={styles.cardTop}>
-        <View style={styles.routeCol}>
-          <View style={styles.routeRow}>
-            <View style={[styles.dot, { backgroundColor: COLORS.primary }]} />
-            <Text style={styles.routeText} numberOfLines={1}>{item.from}</Text>
-          </View>
-          <View style={styles.routeLine} />
-          <View style={styles.routeRow}>
-            <View style={[styles.dot, { backgroundColor: COLORS.secondary }]} />
-            <Text style={styles.routeText} numberOfLines={1}>{item.to}</Text>
-          </View>
-        </View>
-        <View style={styles.priceCol}>
-          <Text style={styles.price}>GH₵{item.price}</Text>
-          <View style={[styles.statusBadge, item.status === 'cancelled' && styles.statusBadgeCancelled]}>
-            <Text style={[styles.statusText, item.status === 'cancelled' && styles.statusTextCancelled]}>
-              {item.status}
-            </Text>
-          </View>
-        </View>
-      </View>
-      <View style={styles.cardBottom}>
-        <Text style={styles.meta}>{item.date} · {item.vehicleType}</Text>
-        <TouchableOpacity style={styles.rebookBtn} onPress={() => navigation.navigate('BookRide', { rebook: item })}>
-          <Text style={styles.rebookText}>Rebook</Text>
-        </TouchableOpacity>
-      </View>
-    </TouchableOpacity>
+function HireCard({ item, onCancel }: { item: HireItem; onCancel: () => void }) {
+  const st = HIRE_STATUS[item.status] ?? { label: item.status, tone: 'neutral' as const };
+  const vt = VEHICLE_TYPES.find((v) => v.id === item.vehicleType);
+  const date = item.startDate ? new Date(item.startDate).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const cancellable = item.status === 'pending' || item.status === 'confirmed';
+  return (
+    <Card>
+      <Row justify="space-between" align="flex-start">
+        <Txt variant="caption">{date}{item.startTime ? ` · ${item.startTime}` : ''}</Txt>
+        <Badge label={st.label} tone={st.tone} />
+      </Row>
+      <Row gap={space.xs} style={{ marginTop: space.md }}>
+        <Txt variant="h3" style={{ flexShrink: 1 }} numberOfLines={1}>{item.from}</Txt>
+        <Icon name="forward" size={16} color={colors.muted} />
+        <Txt variant="h3" style={{ flexShrink: 1 }} numberOfLines={1}>{item.to}</Txt>
+      </Row>
+      <Txt variant="small" style={{ marginTop: 2 }}>
+        {vt?.name ?? item.vehicleType} · {item.tripMode === 'long' ? `${item.days} ${item.days === 1 ? 'day' : 'days'}` : 'Same-day'}
+      </Txt>
+      <Row justify="space-between" style={styles.footer}>
+        <Txt variant="h3">GH₵{Math.round(item.price).toLocaleString()}</Txt>
+        {cancellable ? <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={onCancel} /> : null}
+      </Row>
+    </Card>
   );
+}
+
+export default function RideHistoryScreen({ navigation }: any) {
+  const isDriver = useAuthStore((s) => s.user?.role === 'driver');
+  const [tab, setTab] = useState<'rides' | 'hire'>('rides');
+  const [hires, setHires] = useState<HireItem[]>(DEMO_FALLBACKS && !isLiveSession() ? DEMO_HIRES : []);
+  const loadHires = () =>
+    getHireBookings()
+      .then((res) => setHires((res.data?.bookings ?? []).map(fromApiHire)))
+      .catch(() => { /* keep current */ });
+  useEffect(() => { if (tab === 'hire' && isLiveSession()) loadHires(); }, [tab]);
+
+  const cancelHire = (h: HireItem) => {
+    Alert.alert('Cancel this hire?', `${h.from} to ${h.to}`, [
+      { text: 'Keep booking', style: 'cancel' },
+      {
+        text: 'Cancel hire', style: 'destructive', onPress: async () => {
+          if (isLiveSession()) {
+            try { await cancelHireBooking(h.id); } catch (err: any) {
+              Alert.alert("Couldn't cancel", err?.response?.data?.error ?? 'Please try again.'); return;
+            }
+          }
+          setHires((p) => p.map((x) => (x.id === h.id ? { ...x, status: 'cancelled' } : x)));
+        },
+      },
+    ]);
+  };
+
+  const { isTablet } = useResponsive();
+  const [rides, setRides] = useState<HistoryRide[]>(DEMO_FALLBACKS && !isLiveSession() ? MOCK_RIDE_HISTORY : []);
+  const [filter, setFilter] = useState<'all' | 'completed' | 'cancelled'>('all');
+  const [refreshing, setRefreshing] = useState(false);
+  const [upcoming, setUpcoming] = useState<any[]>([]);
+  // Placeholders until the first load, instead of flashing "No trips yet".
+  const [loading, setLoading] = useState(isLiveSession());
+
+  const load = () => Promise.all([
+    getRideHistory()
+      .then((res) => setRides((res.data?.rides ?? []).map(fromApiRide)))
+      .catch(() => { /* keep demo data in dev / empty list in release */ }),
+    isDriver ? Promise.resolve() : getScheduledRides().then((res) => setUpcoming(res.data?.rides ?? [])).catch(() => {}),
+  ]);
+
+  const cancelScheduled = (r: any) => {
+    Alert.alert('Cancel scheduled ride?', (r.dest_address ?? '').split(',')[0], [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Cancel ride', style: 'destructive', onPress: async () => {
+          try { await cancelRide(r.id); setUpcoming((p) => p.filter((x) => x.id !== r.id)); } catch (err: any) {
+            Alert.alert("Couldn't cancel", err?.response?.data?.error ?? 'Please try again.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const track = async (id: string) => {
+    if (!(await resumeRide(id))) Alert.alert('Ride ended', 'This ride is no longer active.');
+  };
+
+  useEffect(() => { load().finally(() => setLoading(false)); }, []);
+
+  const completed = rides.filter((r) => r.status === 'completed');
+  const totalSpent = completed.reduce((s, r) => s + r.amount, 0);
+  const rated = completed.filter((r) => r.rating);
+  const avgRating = rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1) : '—';
+  const shown = filter === 'all' ? rides : rides.filter((r) => r.status === filter);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Ride History</Text>
-        <View style={{ width: 32 }} />
-      </View>
-      {loading ? (
-        <ActivityIndicator color={COLORS.primary} style={{ marginTop: 40 }} />
-      ) : (
-        <FlatList
-          data={rides}
-          keyExtractor={(i) => i.id}
-          renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No rides yet</Text>}
+    <Screen
+      tabBarSpace
+      header={<AppBar title="Your trips" large />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await (tab === 'hire' ? loadHires() : load()); setRefreshing(false); }} tintColor={colors.gold} />}>
+      {!isDriver ? (
+        <View style={{ marginBottom: space.lg }}>
+          <Segmented options={[{ value: 'rides', label: 'Rides' }, { value: 'hire', label: 'Vehicle hire' }]} value={tab} onChange={setTab} />
+        </View>
+      ) : null}
+      {tab === 'hire' ? (
+        hires.length ? (
+          <View style={[{ gap: space.sm }, isTablet && styles.grid]}>
+            {hires.map((h) => (
+              <View key={h.id} style={isTablet ? { width: '48.5%' } : undefined}>
+                <HireCard item={h} onCancel={() => cancelHire(h)} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <EmptyState icon="route" title="No hire bookings" message="Book a vehicle for intercity or multi-day trips." action="Hire a vehicle" onAction={() => navigation.navigate('Hire')} />
+        )
+      ) : (<>
+      {upcoming.length ? (
+        <View style={{ marginBottom: space.lg, gap: space.xs }}>
+          <SectionHeader title="Upcoming" style={{ marginTop: 0 }} />
+          {upcoming.map((r) => (
+            <Card key={r.id} variant="tinted" style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md }}>
+              <IconTile icon="calendar" tone="gold" size={42} />
+              <View style={{ flex: 1 }}>
+                <Txt variant="bodyStrong" numberOfLines={1}>{(r.dest_address ?? '').split(',')[0]}</Txt>
+                <Txt variant="caption" numberOfLines={1}>
+                  {new Date(r.scheduled_for).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {' · '}GH₵{Math.round(Number(r.estimated_price ?? 0))}
+                </Txt>
+              </View>
+              <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => cancelScheduled(r)} />
+            </Card>
+          ))}
+        </View>
+      ) : null}
+      <Row gap={space.xs} align="stretch">
+        <Stat label="Trips" value={String(completed.length)} />
+        <Stat label="Spent" value={`GH₵${totalSpent}`} />
+        <Stat label="You rated" value={String(avgRating)} />
+      </Row>
+
+      <View style={{ marginTop: space.lg }}>
+        <Segmented
+          options={[{ value: 'all', label: 'All' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }]}
+          value={filter}
+          onChange={setFilter}
         />
+      </View>
+
+      {loading && rides.length === 0 ? (
+        <View style={styles.list}>{[0, 1, 2, 3].map((i) => <SkeletonRow key={i} />)}</View>
+      ) : shown.length === 0 ? (
+        <EmptyState
+          icon="route"
+          title={rides.length ? 'Nothing here' : 'No trips yet'}
+          message={rides.length ? 'No trips match this filter.' : 'Your rides and hires will show up here.'}
+          action={rides.length ? undefined : 'Book a ride'}
+          onAction={() => navigation.navigate('BookRide')}
+        />
+      ) : (
+        <View style={[styles.list, isTablet && styles.grid]}>
+          {shown.map((item, i) => (
+            <FadeIn key={item.id} index={Math.min(i, 8)} style={isTablet ? { width: '48.5%' } : undefined}>
+              <RideCard item={item} onRebook={() => navigation.navigate('BookRide', { rebook: item })}
+                onTrack={isDriver ? undefined : () => track(item.id)} />
+            </FadeIn>
+          ))}
+        </View>
       )}
-    </View>
+      </>)}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  list: { padding: 16 },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTop: { flexDirection: 'row', marginBottom: 12 },
-  routeCol: { flex: 1 },
-  routeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  routeText: { fontSize: 14, fontWeight: '600', color: COLORS.text, flex: 1 },
-  routeLine: { width: 2, height: 14, backgroundColor: COLORS.lightGray, marginLeft: 4, marginVertical: 2 },
-  priceCol: { alignItems: 'flex-end', gap: 6 },
-  price: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  statusBadge: { backgroundColor: '#E8F5E9', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  statusBadgeCancelled: { backgroundColor: '#FFEBEE' },
-  statusText: { fontSize: 11, fontWeight: '700', color: '#388E3C', textTransform: 'capitalize' },
-  statusTextCancelled: { color: COLORS.error },
-  cardBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: COLORS.lightGray, paddingTop: 10 },
-  meta: { fontSize: 12, color: COLORS.textLight },
-  rebookBtn: { backgroundColor: '#FFF3CC', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
-  rebookText: { color: COLORS.primary, fontWeight: '700', fontSize: 13 },
-  empty: { textAlign: 'center', color: COLORS.textLight, marginTop: 60, fontSize: 15 },
+  list: { gap: space.sm, marginTop: space.lg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  route: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.md },
+  rail: { alignItems: 'center', alignSelf: 'stretch', paddingVertical: 6 },
+  railStart: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.gold },
+  railLine: { flex: 1, width: 2, backgroundColor: colors.border, marginVertical: 3 },
+  railEnd: { width: 9, height: 9, borderRadius: 2, backgroundColor: colors.espresso },
+  footer: { marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
 });

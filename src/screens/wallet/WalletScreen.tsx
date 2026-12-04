@@ -1,227 +1,243 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { MOCK_TRANSACTIONS } from '../../utils/mockData';
+import { getWallet, topUpWallet } from '../../services/api';
+import { normalizeGhanaPhone } from '../../utils/phone';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { isLiveSession } from '../../services/socket';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, TextInput, Modal, Alert,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+  Alert, AppBar, Button, Chip, colors, EmptyState, GhanaFlag, IconButton, IconTile, ListGroup, ListItem, LogoMark,
+  radius, RadioRow, Row, Screen, SectionHeader, shadow, space, TextField, Txt, useResponsive,
+} from '../../ui';
 
+// ids match the backend's MoMo channel names
 const MOMO_PROVIDERS = [
-  { id: 'mtn', name: 'MTN MoMo', icon: '🟡', color: '#FFC107' },
-  { id: 'vodafone', name: 'Vodafone Cash', icon: '🔴', color: '#E53935' },
-  { id: 'airteltigo', name: 'AirtelTigo Money', icon: '🔵', color: '#1565C0' },
+  { id: 'mtn', name: 'MTN MoMo', short: 'MTN', color: '#FFCB05', fg: '#1C1410' },
+  { id: 'vodafone', name: 'Telecel Cash', short: 'T', color: '#E60000', fg: '#FFFFFF' },
+  { id: 'airteltigo', name: 'AirtelTigo Money', short: 'AT', color: '#1F3FA5', fg: '#FFFFFF' },
 ];
 
+type WalletTx = typeof MOCK_TRANSACTIONS[number];
+
+const fromApiTx = (t: any): WalletTx => ({
+  id: t.id,
+  type: t.type,
+  desc: t.description ?? '',
+  amount: t.type === 'debit' ? -Math.abs(Number(t.amount)) : Number(t.amount),
+  date: t.created_at ? new Date(t.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '',
+  icon: t.type === 'credit' ? 'phone' : 'car',
+});
+
+function ProviderMark({ p, size = 32 }: { p: typeof MOMO_PROVIDERS[number]; size?: number }) {
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.color, alignItems: 'center', justifyContent: 'center' }}>
+      <Txt variant="caption" color={p.fg} style={{ fontSize: size * 0.32 }}>{p.short}</Txt>
+    </View>
+  );
+}
+
 export default function WalletScreen({ navigation }: any) {
-  const [balance] = useState(45.50);
-  const [topupModal, setTopupModal] = useState(false);
-  const [selectedProvider, setSelectedProvider] = useState('mtn');
+  const { isTablet } = useResponsive();
+  const demo = DEMO_FALLBACKS && !isLiveSession();
+  const [balance, setBalance] = useState(demo ? 145.5 : 0);
+  const [transactions, setTransactions] = useState<WalletTx[]>(demo ? MOCK_TRANSACTIONS : []);
+  const [topupOpen, setTopupOpen] = useState(false);
+  const [topupLoading, setTopupLoading] = useState(false);
+  const [provider, setProvider] = useState('mtn');
   const [momoNumber, setMomoNumber] = useState('');
   const [amount, setAmount] = useState('');
   const [payMethod, setPayMethod] = useState<'wallet' | 'momo' | 'cash'>('momo');
+  const [refreshing, setRefreshing] = useState(false);
 
-  const handleTopup = () => {
-    if (!momoNumber || !amount) { Alert.alert('Missing fields', 'Please enter your MoMo number and amount.'); return; }
-    if (momoNumber.replace(/\s/g, '').length < 9) { Alert.alert('Invalid number', 'Enter a valid Ghana phone number.'); return; }
-    const amountNum = parseFloat(amount);
-    if (isNaN(amountNum) || amountNum < 1) { Alert.alert('Invalid amount', 'Minimum top-up is GH₵1.'); return; }
-    Alert.alert(
-      'Confirm Top-up',
-      `GH₵${amount} will be deducted from your ${MOMO_PROVIDERS.find(p => p.id === selectedProvider)?.name} number +233${momoNumber}. Confirm on your phone.`,
-      [
-        { text: 'Cancel' },
-        { text: 'Confirm', onPress: () => { setTopupModal(false); setMomoNumber(''); setAmount(''); } },
-      ]
-    );
+  const loadWallet = async () => {
+    try {
+      const res = await getWallet();
+      setBalance(Number(res.data.balance ?? 0));
+      setTransactions((res.data.transactions ?? []).map(fromApiTx));
+    } catch { /* keep demo data in dev / zero in release */ }
   };
 
-  const TRANSACTIONS = [
-    { id: 't1', type: 'debit', desc: 'Ride to Accra Mall', amount: -28, date: 'Today' },
-    { id: 't2', type: 'credit', desc: 'Top-up via MTN MoMo', amount: 50, date: 'Yesterday' },
-    { id: 't3', type: 'credit', desc: 'Referral bonus', amount: 10, date: 'Mon' },
-    { id: 't4', type: 'debit', desc: 'Ride to Airport', amount: -35, date: 'Sun' },
-  ];
+  useEffect(() => { loadWallet(); }, []);
+
+  const doTopup = async (phone: string, num: number) => {
+    setTopupLoading(true);
+    try {
+      const res = await topUpWallet(num, phone, provider);
+      setTopupOpen(false); setMomoNumber(''); setAmount('');
+      if (res.data?.checkoutUrl) {
+        // Production: the user approves on Hubtel's page; the wallet is credited when Hubtel confirms.
+        await Linking.openURL(res.data.checkoutUrl);
+        Alert.alert('Approve the payment', 'Confirm the prompt on your phone, then pull down to refresh your balance.');
+      } else {
+        Alert.alert('Top-up successful', `GH₵${num.toFixed(2)} was added to your wallet.`);
+      }
+      loadWallet();
+    } catch (err: any) {
+      Alert.alert('Top-up failed', err?.response?.data?.error ?? 'Check your connection and try again.');
+    } finally {
+      setTopupLoading(false);
+    }
+  };
+
+  const handleTopup = () => {
+    const phone = normalizeGhanaPhone(momoNumber);
+    if (!phone) { Alert.alert('Check your number', 'Enter a valid Ghana MoMo number.'); return; }
+    const num = parseFloat(amount);
+    if (isNaN(num) || num < 1) { Alert.alert('Check the amount', 'The minimum top-up is GH₵1.'); return; }
+    const p = MOMO_PROVIDERS.find((x) => x.id === provider)!;
+    Alert.alert('Confirm top-up', `GH₵${num.toFixed(2)} from ${p.name} ${phone}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Top up', onPress: () => doTopup(phone, num) },
+    ]);
+  };
+
+  const balanceCard = (
+    <View style={styles.balance}>
+      <View style={styles.glow} />
+      <Row justify="space-between">
+        <Txt variant="overline" color={colors.onDarkMuted}>MABS balance</Txt>
+        <LogoMark size={28} />
+      </Row>
+      <Txt variant="display" color={colors.onDark} style={styles.amount}>
+        <Txt variant="h2" color={colors.gold}>GH₵ </Txt>
+        {balance.toFixed(2)}
+      </Txt>
+      <Row gap={space.xs} style={{ marginTop: space.lg }}>
+        <Button title="Top up" icon="plus" size="md" full={false} onPress={() => setTopupOpen(true)} style={{ flex: 1 }} />
+        <Button title="History" icon="clock" variant="light" size="md" full={false} onPress={() => navigation.navigate('RideHistory')} style={{ flex: 1 }} />
+      </Row>
+    </View>
+  );
+
+  const txList = transactions.length ? (
+    <ListGroup>
+      {transactions.map((tx) => (
+        <ListItem
+          key={tx.id}
+          leading={<IconTile icon={tx.amount > 0 ? 'arrow-down-left' : tx.icon} tone={tx.amount > 0 ? 'success' : 'neutral'} size={38} />}
+          title={tx.desc}
+          subtitle={tx.date}
+          right={
+            <Txt variant="bodyStrong" color={tx.amount > 0 ? colors.success : colors.ink}>
+              {tx.amount > 0 ? '+' : '−'}GH₵{Math.abs(tx.amount).toFixed(2)}
+            </Txt>
+          }
+        />
+      ))}
+    </ListGroup>
+  ) : (
+    <EmptyState icon="wallet" title="No transactions yet" message="Top up with Mobile Money to pay for rides in one tap." />
+  );
+
+  const methods = (
+    <View style={{ gap: space.xs }}>
+      <RadioRow icon="wallet" title="MABS Wallet" subtitle={`GH₵${balance.toFixed(2)} available`} selected={payMethod === 'wallet'} onPress={() => setPayMethod('wallet')} />
+      <RadioRow icon="phone" title="Mobile Money" subtitle="Pay at the end of each trip" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+      <RadioRow icon="cash" title="Cash" subtitle="Pay your driver directly" selected={payMethod === 'cash'} onPress={() => setPayMethod('cash')} />
+    </View>
+  );
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Wallet</Text>
-        <View style={{ width: 32 }} />
-      </View>
-
-      {/* Balance card */}
-      <View style={styles.balanceCard}>
-        <Text style={styles.balanceLabel}>MABS Wallet Balance</Text>
-        <Text style={styles.balanceAmount}>GH₵ {balance.toFixed(2)}</Text>
-        <TouchableOpacity style={styles.topupBtn} onPress={() => setTopupModal(true)}>
-          <Text style={styles.topupBtnText}>+ Top Up</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Payment method */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Default Payment Method</Text>
-        {[
-          { id: 'wallet', label: 'MABS Wallet', icon: '💜' },
-          { id: 'momo', label: 'Mobile Money', icon: '📱' },
-          { id: 'cash', label: 'Cash', icon: '💵' },
-        ].map((m) => (
-          <TouchableOpacity
-            key={m.id}
-            style={[styles.methodRow, payMethod === m.id && styles.methodRowActive]}
-            onPress={() => setPayMethod(m.id as any)}>
-            <Text style={styles.methodIcon}>{m.icon}</Text>
-            <Text style={[styles.methodLabel, payMethod === m.id && styles.methodLabelActive]}>{m.label}</Text>
-            <View style={[styles.radio, payMethod === m.id && styles.radioActive]}>
-              {payMethod === m.id && <View style={styles.radioDot} />}
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* MoMo providers */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Mobile Money Providers</Text>
-        <View style={styles.providerRow}>
-          {MOMO_PROVIDERS.map((p) => (
-            <TouchableOpacity
-              key={p.id}
-              style={[styles.providerCard, selectedProvider === p.id && styles.providerCardActive]}
-              onPress={() => setSelectedProvider(p.id)}>
-              <Text style={styles.providerIcon}>{p.icon}</Text>
-              <Text style={[styles.providerName, selectedProvider === p.id && styles.providerNameActive]}>{p.name}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Transactions */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Recent Transactions</Text>
-        {TRANSACTIONS.map((t) => (
-          <View key={t.id} style={styles.txRow}>
-            <View style={[styles.txIcon, { backgroundColor: t.type === 'credit' ? '#E8F5E9' : '#FFEBEE' }]}>
-              <Text>{t.type === 'credit' ? '↓' : '↑'}</Text>
-            </View>
-            <View style={styles.txInfo}>
-              <Text style={styles.txDesc}>{t.desc}</Text>
-              <Text style={styles.txDate}>{t.date}</Text>
-            </View>
-            <Text style={[styles.txAmount, { color: t.type === 'credit' ? '#388E3C' : COLORS.error }]}>
-              {t.amount > 0 ? '+' : ''}GH₵{Math.abs(t.amount)}
-            </Text>
+    <Screen
+      tabBarSpace
+      width={isTablet ? 'wide' : 'content'}
+      header={<AppBar title="Wallet" large />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await loadWallet(); setRefreshing(false); }} tintColor={colors.gold} />}>
+      {isTablet ? (
+        <Row align="flex-start" gap={space.xl}>
+          <View style={{ width: 380 }}>
+            {balanceCard}
+            <SectionHeader title="Default payment" />
+            {methods}
           </View>
-        ))}
-      </View>
-
-      {/* Top-up Modal */}
-      <Modal visible={topupModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Top Up Wallet</Text>
-            <Text style={styles.label}>Select Provider</Text>
-            <View style={styles.providerRow}>
-              {MOMO_PROVIDERS.map((p) => (
-                <TouchableOpacity
-                  key={p.id}
-                  style={[styles.providerCard, selectedProvider === p.id && styles.providerCardActive]}
-                  onPress={() => setSelectedProvider(p.id)}>
-                  <Text style={styles.providerIcon}>{p.icon}</Text>
-                  <Text style={[styles.providerName, selectedProvider === p.id && styles.providerNameActive]}>{p.name}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={styles.label}>MoMo Number</Text>
-            <View style={styles.phoneRow}>
-              <View style={styles.prefix}><Text style={styles.prefixText}>🇬🇭 +233</Text></View>
-              <TextInput style={styles.phoneInput} placeholder="XX XXX XXXX" keyboardType="phone-pad" value={momoNumber} onChangeText={setMomoNumber} />
-            </View>
-            <Text style={styles.label}>Amount (GH₵)</Text>
-            <TextInput style={styles.input} placeholder="e.g. 50" keyboardType="numeric" value={amount} onChangeText={setAmount} />
-            <View style={styles.quickAmounts}>
-              {['10', '20', '50', '100'].map((a) => (
-                <TouchableOpacity key={a} style={[styles.quickBtn, amount === a && styles.quickBtnActive]} onPress={() => setAmount(a)}>
-                  <Text style={[styles.quickBtnText, amount === a && styles.quickBtnTextActive]}>GH₵{a}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TouchableOpacity style={styles.confirmBtn} onPress={handleTopup}>
-              <Text style={styles.confirmBtnText}>Confirm Top-up</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setTopupModal(false)}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <SectionHeader title="Recent activity" style={{ marginTop: 0 }} />
+            {txList}
           </View>
-        </View>
+        </Row>
+      ) : (
+        <>
+          {balanceCard}
+          <SectionHeader title="Default payment" />
+          {methods}
+          <SectionHeader title="Recent activity" />
+          {txList}
+        </>
+      )}
+
+      <Modal visible={topupOpen} transparent animationType="fade" onRequestClose={() => setTopupOpen(false)}>
+        <Pressable style={styles.overlay} onPress={() => setTopupOpen(false)}>
+          <Pressable style={styles.sheet}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Row justify="space-between" style={{ marginBottom: space.lg }}>
+                <Txt variant="h2">Top up wallet</Txt>
+                <IconButton icon="close" variant="soft" size={36} onPress={() => setTopupOpen(false)} accessibilityLabel="Close" />
+              </Row>
+
+              <Txt variant="smallStrong" color={colors.inkSoft} style={{ marginBottom: space.xs }}>Network</Txt>
+              <View style={{ gap: space.xs }}>
+                {MOMO_PROVIDERS.map((p) => (
+                  <Pressable key={p.id} onPress={() => setProvider(p.id)} style={[styles.provider, provider === p.id && styles.providerActive]}>
+                    <ProviderMark p={p} />
+                    <Txt variant="bodyStrong" style={{ flex: 1 }}>{p.name}</Txt>
+                    <View style={[styles.radio, provider === p.id && { borderColor: colors.gold }]}>
+                      {provider === p.id ? <View style={styles.radioDot} /> : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+
+              <TextField
+                label="MoMo number"
+                placeholder="24 123 4567"
+                keyboardType="phone-pad"
+                value={momoNumber}
+                onChangeText={setMomoNumber}
+                style={{ marginTop: space.lg }}
+                prefix={<Row gap={6}><GhanaFlag width={20} /><Txt variant="bodyStrong">+233</Txt></Row>}
+              />
+              <TextField
+                label="Amount"
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                value={amount}
+                onChangeText={setAmount}
+                style={{ marginTop: space.md }}
+                prefix={<Txt variant="bodyStrong">GH₵</Txt>}
+              />
+              <Row gap={space.xs} style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
+                {['20', '50', '100', '200'].map((a) => (
+                  <Chip key={a} label={`GH₵${a}`} selected={amount === a} onPress={() => setAmount(a)} />
+                ))}
+              </Row>
+
+              <Button title={amount ? `Top up GH₵${amount}` : 'Top up'} onPress={handleTopup} loading={topupLoading}
+                disabled={!momoNumber || !amount} style={{ marginTop: space.xl }} />
+              <Txt variant="caption" align="center" style={{ marginTop: space.sm }}>
+                You'll get a prompt on your phone to approve the payment.
+              </Txt>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
       </Modal>
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  balance: { backgroundColor: colors.espresso, borderRadius: radius.xl, padding: space.xl, overflow: 'hidden', ...shadow.md },
+  glow: { position: 'absolute', width: 260, height: 260, borderRadius: 130, right: -90, top: -120, backgroundColor: "rgba(212,160,23,0.09)" },
+  amount: { marginTop: space.sm, fontSize: 40, lineHeight: 46 },
+  overlay: { flex: 1, backgroundColor: 'rgba(28,20,16,0.45)', justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: {
+    width: '100%', maxWidth: 520, maxHeight: '92%', backgroundColor: colors.canvas, padding: space.xl,
+    borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, ...shadow.lg,
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  balanceCard: {
-    margin: 16, borderRadius: 20, padding: 24,
-    backgroundColor: COLORS.primary, alignItems: 'center',
+  provider: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, paddingRight: space.md,
+    borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface,
   },
-  balanceLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 14, marginBottom: 8 },
-  balanceAmount: { color: COLORS.white, fontSize: 40, fontWeight: '900', marginBottom: 20 },
-  topupBtn: { backgroundColor: COLORS.white, borderRadius: 12, paddingHorizontal: 32, paddingVertical: 12 },
-  topupBtnText: { color: COLORS.primary, fontWeight: '800', fontSize: 15 },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 16,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  methodRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12, borderRadius: 10, paddingHorizontal: 8, marginBottom: 4,
-  },
-  methodRowActive: { backgroundColor: '#FFF3CC' },
-  methodIcon: { fontSize: 22 },
-  methodLabel: { flex: 1, fontSize: 15, color: COLORS.text, fontWeight: '500' },
-  methodLabelActive: { color: COLORS.primary, fontWeight: '700' },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: COLORS.lightGray, justifyContent: 'center', alignItems: 'center' },
-  radioActive: { borderColor: COLORS.primary },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.primary },
-  providerRow: { flexDirection: 'row', gap: 8 },
-  providerCard: { flex: 1, borderRadius: 10, borderWidth: 1.5, borderColor: COLORS.lightGray, padding: 10, alignItems: 'center' },
-  providerCardActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  providerIcon: { fontSize: 22, marginBottom: 4 },
-  providerName: { fontSize: 10, color: COLORS.textLight, fontWeight: '600', textAlign: 'center' },
-  providerNameActive: { color: COLORS.primary },
-  txRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray },
-  txIcon: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  txInfo: { flex: 1 },
-  txDesc: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  txDate: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  txAmount: { fontSize: 15, fontWeight: '800' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalSheet: { backgroundColor: COLORS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40 },
-  modalTitle: { fontSize: 20, fontWeight: '800', color: COLORS.text, marginBottom: 20, textAlign: 'center' },
-  label: { fontSize: 13, fontWeight: '600', color: COLORS.text, marginBottom: 8, marginTop: 14 },
-  phoneRow: { flexDirection: 'row', borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12, overflow: 'hidden', marginBottom: 4 },
-  prefix: { backgroundColor: COLORS.lightGray, paddingHorizontal: 12, justifyContent: 'center' },
-  prefixText: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
-  phoneInput: { flex: 1, paddingHorizontal: 12, fontSize: 15, color: COLORS.text, height: 50 },
-  input: { borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12, paddingHorizontal: 14, height: 50, fontSize: 15, color: COLORS.text },
-  quickAmounts: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 20 },
-  quickBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  quickBtnActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  quickBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.textLight },
-  quickBtnTextActive: { color: COLORS.primary },
-  confirmBtn: { backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginBottom: 12 },
-  confirmBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
-  cancelText: { textAlign: 'center', color: COLORS.textLight, fontSize: 14 },
+  providerActive: { borderColor: colors.gold, backgroundColor: colors.goldSoft },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.gold },
 });

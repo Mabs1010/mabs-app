@@ -13,7 +13,67 @@ export interface User {
   idVerified: boolean;
   profilePhoto?: string;
   rating: number;
+  /** 'driver' accounts get the driver app; everything else is a rider. */
+  role?: 'rider' | 'driver';
+  referralCode?: string;
+  walletBalance?: number;
+  totalTrips?: number;
+  // driver-only
+  licenseNumber?: string;
+  applicationStatus?: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string | null;
+  vehicles?: DriverVehicle[];
+  savedPlaces?: { home?: SavedPlace; work?: SavedPlace };
+  isAdmin?: boolean;
 }
+
+export interface SavedPlace { address: string; latitude: number; longitude: number }
+
+export interface DriverVehicle {
+  id: string;
+  vehicleType: string;
+  make: string;
+  model: string;
+  year: number;
+  color: string;
+  plateNumber: string;
+  isVerified: boolean;
+}
+
+/**
+ * The API returns Supabase rows in snake_case (id_type, id_verified, …) while
+ * the app uses camelCase. Storing the raw row left idType/idNumber undefined
+ * on the Profile screen.
+ */
+export const fromApiUser = (raw: any, role?: 'rider' | 'driver'): User => ({
+  id: raw.id,
+  name: raw.name ?? '',
+  phone: raw.phone ?? '',
+  email: raw.email ?? undefined,
+  idType: raw.idType ?? raw.id_type ?? 'ghana_card',
+  idNumber: raw.idNumber ?? raw.id_number ?? '',
+  idVerified: raw.idVerified ?? raw.id_verified ?? false,
+  profilePhoto: raw.profilePhoto ?? raw.profile_photo ?? undefined,
+  rating: Number(raw.rating ?? 5),
+  role: role ?? raw.role ?? 'rider',
+  referralCode: raw.referralCode ?? raw.referral_code ?? undefined,
+  walletBalance: raw.walletBalance ?? (raw.wallet_balance != null ? Number(raw.wallet_balance) : undefined),
+  totalTrips: raw.totalTrips ?? raw.total_trips ?? undefined,
+  licenseNumber: raw.licenseNumber ?? raw.license_number ?? undefined,
+  applicationStatus: raw.applicationStatus ?? raw.application_status ?? undefined,
+  rejectionReason: raw.rejectionReason ?? raw.rejection_reason ?? null,
+  isAdmin: raw.isAdmin ?? raw.is_admin ?? false,
+  savedPlaces: Object.fromEntries(Object.entries(raw.savedPlaces ?? raw.saved_places ?? {}).map(([k, p]: [string, any]) => [
+    k, { address: p.address, latitude: Number(p.latitude ?? p.lat), longitude: Number(p.longitude ?? p.lng) },
+  ])),
+  vehicles: (raw.vehicles ?? []).map((v: any) => ({
+    id: v.id,
+    vehicleType: v.vehicleType ?? v.vehicle_type,
+    make: v.make, model: v.model, year: Number(v.year), color: v.color,
+    plateNumber: v.plateNumber ?? v.plate_number,
+    isVerified: v.isVerified ?? v.is_verified ?? false,
+  })),
+});
 
 interface AuthState {
   user: User | null;
@@ -56,7 +116,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const tokenVal = token[1];
       const userVal = userJson[1];
       if (tokenVal && userVal) {
-        set({ token: tokenVal, user: JSON.parse(userVal), isAuthenticated: true });
+        set({ token: tokenVal, user: fromApiUser(JSON.parse(userVal)), isAuthenticated: true });
       }
     } catch {
       // session restore failed, stay logged out

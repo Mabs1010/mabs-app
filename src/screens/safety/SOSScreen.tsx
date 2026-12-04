@@ -1,165 +1,262 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRideStore } from '../../store/rideStore';
+import { getEmergencyContacts, markSosSafe, saveEmergencyContacts, sendSos } from '../../services/api';
+import { getCurrentLocation } from '../../services/locationService';
+import { isLiveSession } from '../../services/socket';
+import { useT } from '../../i18n';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
-  TextInput, Alert, Linking, ScrollView,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+  Alert, AppBar, Button, Card, colors, Icon, ListGroup, ListItem, Row, Screen, SectionHeader, shadow, space, TextField, Txt,
+} from '../../ui';
 
-export default function SOSScreen({ navigation }: any) {
-  const [contacts, setContacts] = useState([
-    { id: '1', name: 'Emergency Contact 1', phone: '' },
-    { id: '2', name: 'Emergency Contact 2', phone: '' },
-  ]);
+const CONTACTS_KEY = 'sos_contacts';
+const OPEN_ALERT_KEY = 'sos_open_alert';
+const SLOTS = 3;
+const ACTIVE = ['driver_found', 'driver_arriving', 'in_ride'];
 
-  const updateContact = (id: string, field: string, value: string) => {
-    setContacts((prev) => prev.map((c) => c.id === id ? { ...c, [field]: value } : c));
+const HOTLINES = [
+  { label: 'sos.police', number: '191' },
+  { label: 'sos.ambulance', number: '193' },
+  { label: 'sos.fire', number: '192' },
+] as const;
+
+const TIPS = [
+  "Check the driver's name, photo and plate before you get in",
+  'Share your trip with someone you trust',
+  'Sit in the back seat when riding alone',
+  'Trust your instincts. Cancel if something feels wrong',
+];
+
+type Contact = { id: string; name: string; phone: string };
+type OpenAlert = { id: string; contactsNotified: number; contactsTotal: number; smsLimited?: boolean; at: number };
+
+const toSlots = (list: { name: string; phone: string }[]): Contact[] =>
+  Array.from({ length: SLOTS }, (_, i) => ({ id: String(i + 1), name: list[i]?.name ?? '', phone: list[i]?.phone ?? '' }));
+
+/** Location for the alert, but never let a slow GPS fix hold up an SOS. */
+const quickLocation = () => Promise.race([
+  getCurrentLocation().catch(() => null),
+  new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+]);
+
+export default function SOSScreen({ navigation, route }: any) {
+  const { pickup, destination, driver, rideId: riderRideId, status } = useRideStore();
+  // Drivers pass their trip in; riders use their active ride.
+  const rideId: string | null = route?.params?.rideId ?? (ACTIVE.includes(status) ? riderRideId : null);
+  const live = isLiveSession();
+  const t = useT();
+  const [contacts, setContacts] = useState<Contact[]>(toSlots([]));
+  const [savingContacts, setSavingContacts] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [open, setOpen] = useState<OpenAlert | null>(null);
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    AsyncStorage.getItem(CONTACTS_KEY).then((v) => { if (v) setContacts(toSlots(JSON.parse(v))); }).catch(() => {});
+    AsyncStorage.getItem(OPEN_ALERT_KEY).then((v) => {
+      const a = v ? (JSON.parse(v) as OpenAlert) : null;
+      if (a && Date.now() - a.at < 6 * 3600e3) setOpen(a);
+    }).catch(() => {});
+    if (live) getEmergencyContacts().then((r) => { if (r.data.contacts?.length) setContacts(toSlots(r.data.contacts)); }).catch(() => {});
+    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1800, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+
+  const update = (id: string, field: 'name' | 'phone', value: string) =>
+    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, [field]: value } : c)));
+
+  const filled = contacts.filter((c) => c.name.trim() || c.phone.trim());
+
+  const saveContacts = async () => {
+    const list = filled.map((c) => ({ name: c.name.trim(), phone: c.phone.trim() }));
+    if (list.some((c) => !c.name || !c.phone)) {
+      Alert.alert('Finish the contact', 'Each emergency contact needs a name and a phone number.');
+      return;
+    }
+    setSavingContacts(true);
+    try {
+      let saved = list;
+      if (live) saved = (await saveEmergencyContacts(list)).data.contacts;
+      setContacts(toSlots(saved));
+      await AsyncStorage.setItem(CONTACTS_KEY, JSON.stringify(saved)).catch(() => {});
+      Alert.alert('Contacts saved', live
+        ? 'If you press SOS, they get a text with your location and trip details.'
+        : 'Saved on this device. Sign in so SOS can text them.');
+    } catch (err: any) {
+      Alert.alert("Couldn't save contacts", err?.response?.data?.error ?? 'Check your connection and try again.');
+    } finally {
+      setSavingContacts(false);
+    }
+  };
+
+  const call = (number: string) => Linking.openURL(`tel:${number}`).catch(() => Alert.alert('Call', `Dial ${number} on your phone.`));
+
+  const remember = (a: OpenAlert | null) => {
+    setOpen(a);
+    (a ? AsyncStorage.setItem(OPEN_ALERT_KEY, JSON.stringify(a)) : AsyncStorage.removeItem(OPEN_ALERT_KEY)).catch(() => {});
+  };
+
+  const send = async () => {
+    setSending(true);
+    try {
+      const at = await quickLocation();
+      const { data } = await sendSos({ rideId, ...(at ? { latitude: at.latitude, longitude: at.longitude } : {}) });
+      remember({
+        id: data.alert.id, contactsNotified: data.contactsNotified ?? 0,
+        contactsTotal: data.contactsTotal ?? data.contactsNotified ?? 0, smsLimited: data.smsLimited, at: Date.now(),
+      });
+    } catch (err: any) {
+      // The alert didn't go through: the phone call is the fallback.
+      Alert.alert("SOS didn't send", `${err?.response?.data?.error ?? 'No connection.'} Call the police now.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Call 191', style: 'destructive', onPress: () => call('191') },
+      ]);
+    } finally {
+      setSending(false);
+    }
   };
 
   const triggerSOS = () => {
-    Alert.alert(
-      '🚨 SOS Alert',
-      'This will call Ghana Police (191) and alert your emergency contacts with your live location.',
-      [
-        { text: 'Cancel' },
-        {
-          text: 'SEND SOS', style: 'destructive', onPress: () => {
-            Linking.openURL('tel:191');
-          },
-        },
-      ],
-    );
+    if (sending) return;
+    if (!live) {
+      Alert.alert('Call the police?', 'Sign in to also text your emergency contacts. For now this calls Ghana Police on 191.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Call 191', style: 'destructive', onPress: () => call('191') },
+      ]);
+      return;
+    }
+    const who = filled.length
+      ? `text your ${filled.length === 1 ? 'emergency contact' : `${filled.length} emergency contacts`} your location${rideId ? ' and trip details' : ''}`
+      : 'share your location';
+    Alert.alert('Send an SOS?', `We'll ${who} and alert the MABS safety team. If you're in danger, call the police too.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Call 191', onPress: () => call('191') },
+      { text: 'Send SOS', style: 'destructive', onPress: send },
+    ]);
   };
 
-  const shareTrip = () => {
-    Alert.alert('Trip Shared', 'Your live trip link has been sent to your emergency contacts.');
+  const imSafe = () => {
+    if (!open) return;
+    Alert.alert("Mark yourself safe?", open.contactsNotified ? 'Your contacts will get a text saying you are safe.' : 'This closes the alert.', [
+      { text: 'Not yet', style: 'cancel' },
+      {
+        text: "I'm safe",
+        onPress: async () => {
+          try { await markSosSafe(open.id); } catch (err: any) {
+            if (err?.response?.status !== 404) { Alert.alert("Couldn't update", 'Check your connection and try again.'); return; }
+          }
+          remember(null);
+        },
+      },
+    ]);
   };
+
+  // Previously claimed the trip was "sent" without sending anything — now opens the share sheet.
+  const shareTrip = async () => {
+    const lines = [
+      'I am on a MABS ride.',
+      driver ? `Driver: ${driver.name}, ${driver.vehicleColor ?? ''} ${driver.vehicleMake ?? ''} ${driver.plateNumber ?? ''}` : null,
+      pickup ? `From: ${pickup.address}` : null,
+      destination ? `To: ${destination.address}` : null,
+    ].filter(Boolean);
+    try { await Share.share({ message: lines.join('\n') }); } catch { /* dismissed */ }
+  };
+
+  const sentLine = open
+    ? open.smsLimited
+      ? 'The MABS safety team has been alerted. (Contacts were already texted several times today.)'
+      : open.contactsNotified
+        ? `${open.contactsNotified} of ${open.contactsTotal} ${open.contactsTotal === 1 ? 'contact' : 'contacts'} texted · MABS safety team alerted`
+        : 'MABS safety team alerted. Add emergency contacts below so they get a text next time.'
+    : '';
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Safety</Text>
-        <View style={{ width: 32 }} />
-      </View>
-
-      {/* SOS Button */}
-      <View style={styles.sosSection}>
-        <TouchableOpacity style={styles.sosBtn} onPress={triggerSOS}>
-          <Text style={styles.sosBtnText}>SOS</Text>
-          <Text style={styles.sosBtnSub}>Hold for emergency</Text>
-        </TouchableOpacity>
-        <Text style={styles.sosHint}>Calls Ghana Police (191) and alerts your contacts</Text>
-      </View>
-
-      {/* Share trip */}
-      <TouchableOpacity style={styles.shareBtn} onPress={shareTrip}>
-        <Text style={styles.shareIcon}>📍</Text>
-        <View style={styles.shareInfo}>
-          <Text style={styles.shareTitle}>Share Live Trip</Text>
-          <Text style={styles.shareSub}>Let someone track your ride in real-time</Text>
-        </View>
-        <Text style={styles.shareArrow}>›</Text>
-      </TouchableOpacity>
-
-      {/* Emergency contacts */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Emergency Contacts</Text>
-        {contacts.map((c) => (
-          <View key={c.id} style={styles.contactRow}>
-            <View style={styles.contactAvatar}>
-              <Text style={styles.contactAvatarText}>{c.name[0]}</Text>
+    <Screen header={<AppBar title={t('sos.title')} subtitle={t('sos.subtitle')} onBack={() => navigation.goBack()} />}>
+      {open ? (
+        <Card style={styles.sentCard}>
+          <Row gap={space.sm} align="flex-start">
+            <Icon name="siren" size={24} color={colors.danger} />
+            <View style={{ flex: 1 }}>
+              <Txt variant="h3" color={colors.danger}>{t('sos.sent')}</Txt>
+              <Txt variant="small" color={colors.ink} style={{ marginTop: 2 }}>{sentLine}</Txt>
             </View>
-            <View style={styles.contactInputs}>
-              <TextInput
-                style={styles.contactName}
-                placeholder="Contact name"
-                value={c.name}
-                onChangeText={(v) => updateContact(c.id, 'name', v)}
-              />
-              <TextInput
-                style={styles.contactPhone}
-                placeholder="+233 XX XXX XXXX"
-                keyboardType="phone-pad"
-                value={c.phone}
-                onChangeText={(v) => updateContact(c.id, 'phone', v)}
-              />
-            </View>
+          </Row>
+          <Row gap={space.xs} style={{ marginTop: space.md }}>
+            <Button title={t('sos.call191')} variant="danger" size="md" icon="call" onPress={() => call('191')} style={{ flex: 1 }} />
+            <Button title={t('sos.safe')} variant="secondary" size="md" icon="check-circle" onPress={imSafe} style={{ flex: 1 }} />
+          </Row>
+        </Card>
+      ) : null}
+
+      <Card style={styles.sosCard}>
+        <Pressable onPress={triggerSOS} accessibilityRole="button" accessibilityLabel="Emergency SOS" style={styles.sosWrap} disabled={sending}>
+          <Animated.View style={[styles.sosRing, {
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+          }]} />
+          <View style={[styles.sosBtn, sending && { opacity: 0.7 }]}>
+            <Icon name="siren" size={30} color={colors.white} />
+            <Txt variant="h2" color={colors.white} style={{ letterSpacing: 2 }}>{sending ? '…' : 'SOS'}</Txt>
+          </View>
+        </Pressable>
+        <Txt variant="small" align="center" style={{ marginTop: space.md, maxWidth: 300 }}>
+          {sending ? t('sos.sending') : live ? t('sos.tapLive') : t('sos.tapCall')}
+        </Txt>
+        <Row gap={space.xs} style={{ marginTop: space.lg }}>
+          {HOTLINES.map((h) => (
+            <Pressable key={h.number} onPress={() => call(h.number)} style={styles.hotline} accessibilityRole="button" accessibilityLabel={`${t(h.label)} ${h.number}`}>
+              <Txt variant="h3">{h.number}</Txt>
+              <Txt variant="caption">{t(h.label)}</Txt>
+            </Pressable>
+          ))}
+        </Row>
+      </Card>
+
+      <ListGroup style={{ marginTop: space.lg }}>
+        <ListItem icon="share" tone="gold" title={t('sos.share')} subtitle={t('sos.shareSub')} onPress={shareTrip} />
+      </ListGroup>
+
+      <SectionHeader title={t('sos.contacts')} />
+      <Card style={{ gap: space.lg }}>
+        <Txt variant="small">{t('sos.contactsHelp', { n: SLOTS })}</Txt>
+        {contacts.map((c, i) => (
+          <View key={c.id} style={{ gap: space.xs }}>
+            <Txt variant="smallStrong" color={colors.inkSoft}>Contact {i + 1}{i > 0 ? ' (optional)' : ''}</Txt>
+            <TextField placeholder="Name" value={c.name} onChangeText={(v) => update(c.id, 'name', v)}
+              prefix={<Icon name="user" size={18} color={colors.muted} />} />
+            <TextField placeholder="Phone number, e.g. 024 123 4567" keyboardType="phone-pad" value={c.phone} onChangeText={(v) => update(c.id, 'phone', v)}
+              prefix={<Icon name="call" size={18} color={colors.muted} />} />
           </View>
         ))}
-        <TouchableOpacity style={styles.saveContactsBtn} onPress={() => Alert.alert('Saved', 'Emergency contacts updated.')}>
-          <Text style={styles.saveContactsBtnText}>Save Contacts</Text>
-        </TouchableOpacity>
-      </View>
+        <Button title={t('sos.saveContacts')} variant="dark" size="md" onPress={saveContacts} loading={savingContacts} />
+      </Card>
 
-      {/* Safety tips */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Safety Tips</Text>
-        {[
-          'Always verify the driver\'s name and plate number before entering',
-          'Share your trip with a trusted contact',
-          'Sit in the back seat when riding alone',
-          'Trust your instincts — cancel if something feels wrong',
-        ].map((tip, i) => (
-          <View key={i} style={styles.tipRow}>
-            <Text style={styles.tipIcon}>✅</Text>
-            <Text style={styles.tipText}>{tip}</Text>
-          </View>
+      <SectionHeader title={t('sos.rideSafe')} />
+      <Card style={{ gap: space.md }}>
+        {TIPS.map((tip) => (
+          <Row key={tip} gap={space.sm} align="flex-start">
+            <Icon name="check-circle" size={18} color={colors.success} style={{ marginTop: 2 }} />
+            <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>{tip}</Txt>
+          </Row>
         ))}
-      </View>
-    </ScrollView>
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  sosSection: { alignItems: 'center', paddingVertical: 32 },
+  sentCard: { marginBottom: space.lg, backgroundColor: colors.dangerSoft, borderColor: colors.danger, borderWidth: 1 },
+  sosCard: { alignItems: 'center', paddingVertical: space.xxl },
+  sosWrap: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center' },
+  sosRing: { position: 'absolute', width: 150, height: 150, borderRadius: 75, backgroundColor: colors.danger },
   sosBtn: {
-    width: 140, height: 140, borderRadius: 70,
-    backgroundColor: COLORS.error, justifyContent: 'center', alignItems: 'center',
-    shadowColor: COLORS.error, shadowOpacity: 0.4, shadowRadius: 20, elevation: 10,
-    marginBottom: 16,
+    width: 128, height: 128, borderRadius: 64, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center',
+    gap: 2, ...shadow.md,
   },
-  sosBtnText: { color: COLORS.white, fontSize: 32, fontWeight: '900' },
-  sosBtnSub: { color: 'rgba(255,255,255,0.8)', fontSize: 11, marginTop: 4 },
-  sosHint: { color: COLORS.textLight, fontSize: 13, textAlign: 'center', paddingHorizontal: 40 },
-  shareBtn: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white,
-    marginHorizontal: 16, borderRadius: 14, padding: 16, marginBottom: 16, gap: 12,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
+  hotline: {
+    flex: 1, alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: 14,
+    backgroundColor: colors.surfaceAlt,
   },
-  shareIcon: { fontSize: 24 },
-  shareInfo: { flex: 1 },
-  shareTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  shareSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  shareArrow: { fontSize: 20, color: COLORS.textLight },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 16,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  contactRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  contactAvatar: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: '#FFF3CC', justifyContent: 'center', alignItems: 'center',
-  },
-  contactAvatarText: { fontSize: 18, fontWeight: '700', color: COLORS.primary },
-  contactInputs: { flex: 1, gap: 4 },
-  contactName: { fontSize: 14, fontWeight: '600', color: COLORS.text, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray, paddingVertical: 4 },
-  contactPhone: { fontSize: 13, color: COLORS.textLight, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray, paddingVertical: 4 },
-  saveContactsBtn: { backgroundColor: COLORS.primary, borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 8 },
-  saveContactsBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
-  tipRow: { flexDirection: 'row', gap: 10, marginBottom: 10, alignItems: 'flex-start' },
-  tipIcon: { fontSize: 16, marginTop: 1 },
-  tipText: { flex: 1, fontSize: 13, color: COLORS.textLight, lineHeight: 20 },
 });

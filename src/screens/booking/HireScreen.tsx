@@ -1,15 +1,13 @@
-import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, TextInput, FlatList, Alert, Modal,
-} from 'react-native';
-import { COLORS, VEHICLE_TYPES, GHANA_CITIES, VehicleType } from '../../utils/constants';
+import React, { useMemo, useState } from 'react';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { VEHICLE_TYPES, GHANA_CITIES, VehicleType } from '../../utils/constants';
 import { useRideStore } from '../../store/rideStore';
-
-const TRIP_MODES = [
-  { id: 'short', label: 'Short Trip', sub: 'City or same-day', icon: '⚡' },
-  { id: 'long', label: 'Long Hire', sub: 'Multi-day across Ghana', icon: '🗺️' },
-];
+import { parseDMY, isValidTime } from '../../utils/date';
+import {
+  Alert, AppBar, Button, Card, colors, Icon, IconButton, IconTile, KeyValue, radius, RadioRow, Row, Screen,
+  SectionHeader, Segmented, shadow, space, TextField, Txt, useResponsive,
+ VehicleArt,
+} from '../../ui';
 
 function calcPrice(vehicle: VehicleType, km: number, days: number, mode: 'short' | 'long'): number {
   if (mode === 'long') return vehicle.pricePerDay * days;
@@ -29,12 +27,17 @@ function estimateKm(from: string, to: string): number {
   return distances[from]?.[to] ?? distances[to]?.[from] ?? 200;
 }
 
-export default function HireScreen({ navigation }: any) {
-  const { pickup, setDestination, setVehicleType, setHireBooking, setTripMode } = useRideStore();
+export default function HireScreen({ navigation, route }: any) {
+  const { setDestination, setVehicleType, setHireBooking, setTripMode } = useRideStore();
+  const { isTablet } = useResponsive();
+
+  // "Book This Vehicle" on Available Cars passes preselectedVehicle.
+  const preselected = VEHICLE_TYPES.find((v) => v.id === route?.params?.preselectedVehicle);
 
   const [tripMode, setLocalTripMode] = useState<'short' | 'long'>('short');
-  const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>(VEHICLE_TYPES[0]);
-  const [fromCity, setFromCity] = useState(pickup?.address ?? 'Accra');
+  const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>(preselected ?? VEHICLE_TYPES[0]);
+  // Pickup is usually "Current Location", which is not a city. Default to Accra until GPS → city lookup exists.
+  const [fromCity, setFromCity] = useState('Accra, Greater Accra');
   const [toCity, setToCity] = useState('');
   const [days, setDays] = useState(1);
   const [passengers, setPassengers] = useState(1);
@@ -43,6 +46,16 @@ export default function HireScreen({ navigation }: any) {
   const [notes, setNotes] = useState('');
   const [cityModal, setCityModal] = useState<'from' | 'to' | null>(null);
   const [citySearch, setCitySearch] = useState('');
+
+  const dateOptions = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    return Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(); d.setDate(d.getDate() + i);
+      const dmy = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      const parts = fmt.format(d).replace(',', '').split(' ');
+      return { dmy, top: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : parts[0], bottom: parts.slice(1).join(' ') };
+    });
+  }, []);
 
   const estimatedKm = estimateKm(fromCity.split(',')[0], toCity.split(',')[0]);
   const estimatedPrice = calcPrice(selectedVehicle, estimatedKm, days, tripMode);
@@ -65,8 +78,19 @@ export default function HireScreen({ navigation }: any) {
 
   const handleConfirm = () => {
     if (!toCity) { Alert.alert('Missing destination', 'Please select where you are going.'); return; }
-    if (!startDate) { Alert.alert('Missing date', 'Please enter your travel date.'); return; }
+    if (toCity === fromCity) { Alert.alert('Same city', 'Pickup and destination cannot be the same city.'); return; }
+    if (!startDate) { Alert.alert('Pick a date', 'Choose your travel date.'); return; }
+    // Free-text dates were sent as-is and rejected by the DATE column.
+    const travelDate = parseDMY(startDate);
+    if (!travelDate) { Alert.alert('Invalid date', 'Enter the date as DD/MM/YYYY, e.g. 24/12/2026.'); return; }
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    if (travelDate < today) { Alert.alert('Invalid date', 'The travel date cannot be in the past.'); return; }
+    if (!isValidTime(startTime)) { Alert.alert('Invalid time', 'Enter the time as HH:MM (24-hour), e.g. 08:30.'); return; }
     if (passengers < 1) { Alert.alert('Passengers', 'Please add at least 1 passenger.'); return; }
+    if (passengers > selectedVehicle.seats) {
+      Alert.alert('Too many passengers', `${selectedVehicle.name} seats up to ${selectedVehicle.seats}.`);
+      return;
+    }
 
     const fromCityName = fromCity.split(',')[0]?.trim() ?? 'Accra';
     const toCityName = toCity.split(',')[0]?.trim() ?? '';
@@ -102,349 +126,159 @@ export default function HireScreen({ navigation }: any) {
     navigation.navigate('HireConfirm');
   };
 
+  const Stepper = ({ value, onChange, min, max, label }: { value: number; onChange: (n: number) => void; min: number; max: number; label: string }) => (
+    <Row justify="space-between" style={styles.stepper}>
+      <Txt variant="bodyStrong">{label}</Txt>
+      <Row gap={space.sm}>
+        <IconButton icon="minus" size={36} variant="soft" disabled={value <= min} onPress={() => onChange(Math.max(min, value - 1))} accessibilityLabel={`Fewer ${label}`} />
+        <Txt variant="h3" style={{ minWidth: 28, textAlign: 'center' }}>{value}</Txt>
+        <IconButton icon="plus" size={36} variant="soft" disabled={value >= max} onPress={() => onChange(Math.min(max, value + 1))} accessibilityLabel={`More ${label}`} />
+      </Row>
+    </Row>
+  );
+
+  const summary = toCity ? (
+    <Card variant="dark">
+      <Txt variant="overline" color={colors.onDarkMuted}>Estimated total</Txt>
+      <Txt variant="numeric" color={colors.gold} style={{ marginTop: 4 }}>GH₵{estimatedPrice.toFixed(0)}</Txt>
+      <View style={{ height: 1, backgroundColor: colors.espressoLine, marginVertical: space.md }} />
+      {[
+        ['Vehicle', selectedVehicle.name],
+        ['Route', `${fromCity.split(',')[0]} to ${toCity.split(',')[0]}`],
+        ['Distance', `~${estimatedKm} km`],
+        ...(tripMode === 'long' ? [['Duration', `${days} ${days === 1 ? 'day' : 'days'}`]] : []),
+      ].map(([k, v]) => (
+        <Row key={k} justify="space-between" style={{ paddingVertical: 4 }}>
+          <Txt variant="small" color={colors.onDarkSoft}>{k}</Txt>
+          <Txt variant="smallStrong" color={colors.onDark}>{v}</Txt>
+        </Row>
+      ))}
+      <Txt variant="caption" color={colors.onDarkMuted} style={{ marginTop: space.sm }}>Fuel included. Final price confirmed by the driver.</Txt>
+    </Card>
+  ) : null;
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Book a Vehicle</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <Screen
+      width={isTablet ? 'wide' : 'content'}
+      header={<AppBar title="Hire a vehicle" subtitle="Intercity trips and multi-day hire" onBack={() => navigation.goBack()} />}
+      footer={<Button title={toCity ? `Continue · GH₵${estimatedPrice.toFixed(0)}` : 'Continue'} iconRight="forward" onPress={handleConfirm} />}>
+      <View style={[isTablet && { flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' }]}>
+        <View style={{ flex: 1 }}>
+          <Segmented
+            options={[{ value: 'short', label: 'Same-day trip' }, { value: 'long', label: 'Multi-day hire' }]}
+            value={tripMode}
+            onChange={(m) => { setLocalTripMode(m as any); setTripMode(m as any); }}
+          />
 
-      {/* Trip mode toggle */}
-      <View style={styles.modeRow}>
-        {TRIP_MODES.map((m) => (
-          <TouchableOpacity
-            key={m.id}
-            style={[styles.modeCard, tripMode === m.id && styles.modeCardActive]}
-            onPress={() => { setLocalTripMode(m.id as any); setTripMode(m.id as any); }}>
-            <Text style={styles.modeIcon}>{m.icon}</Text>
-            <Text style={[styles.modeLabel, tripMode === m.id && styles.modeLabelActive]}>{m.label}</Text>
-            <Text style={[styles.modeSub, tripMode === m.id && styles.modeSubActive]}>{m.sub}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+          <SectionHeader title="Route" />
+          <Card padded={false}>
+            {(['from', 'to'] as const).map((k, i) => (
+              <Pressable key={k} onPress={() => setCityModal(k)} style={({ hovered }: any) => [styles.cityRow, i === 1 && styles.cityRowBorder, hovered && { backgroundColor: colors.surfaceAlt }]}>
+                <View style={[styles.cityDot, k === 'from' ? { backgroundColor: colors.gold } : { backgroundColor: colors.espresso, borderRadius: 3 }]} />
+                <View style={{ flex: 1 }}>
+                  <Txt variant="caption">{k === 'from' ? 'From' : 'To'}</Txt>
+                  <Txt variant="bodyStrong" color={(k === 'from' ? fromCity : toCity) ? colors.ink : colors.placeholder}>
+                    {k === 'from' ? fromCity : toCity || 'Choose destination city'}
+                  </Txt>
+                </View>
+                {k === 'to' && toCity ? <Txt variant="caption">~{estimatedKm} km</Txt> : null}
+                <Icon name="chevron" size={18} color={colors.placeholder} />
+              </Pressable>
+            ))}
+          </Card>
 
-      {/* Route */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>📍 Route</Text>
-        <TouchableOpacity style={styles.cityRow} onPress={() => setCityModal('from')}>
-          <View style={[styles.cityDot, { backgroundColor: COLORS.primary }]} />
-          <View style={styles.cityInfo}>
-            <Text style={styles.cityLabel}>From</Text>
-            <Text style={styles.cityValue}>{fromCity || 'Select city'}</Text>
-          </View>
-          <Text style={styles.cityArrow}>›</Text>
-        </TouchableOpacity>
-        <View style={styles.routeDivider} />
-        <TouchableOpacity style={styles.cityRow} onPress={() => setCityModal('to')}>
-          <View style={[styles.cityDot, { backgroundColor: COLORS.secondary }]} />
-          <View style={styles.cityInfo}>
-            <Text style={styles.cityLabel}>To</Text>
-            <Text style={[styles.cityValue, !toCity && styles.cityPlaceholder]}>
-              {toCity || 'Select destination city'}
-            </Text>
-          </View>
-          <Text style={styles.cityArrow}>›</Text>
-        </TouchableOpacity>
-        {toCity ? (
-          <View style={styles.distanceBadge}>
-            <Text style={styles.distanceText}>~{estimatedKm} km</Text>
-          </View>
-        ) : null}
-      </View>
+          <SectionHeader title="Travel date" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs, paddingRight: space.lg }}>
+            {dateOptions.map((d) => {
+              const active = startDate === d.dmy;
+              return (
+                <Pressable key={d.dmy} onPress={() => setStartDate(d.dmy)} style={[styles.day, active && styles.dayActive]}>
+                  <Txt variant="caption" color={active ? colors.espresso : colors.muted}>{d.top}</Txt>
+                  <Txt variant="bodyStrong">{d.bottom}</Txt>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <TextField label="Pickup time" placeholder="HH:MM" value={startTime} onChangeText={setStartTime}
+            prefix={<Icon name="clock" size={18} color={colors.muted} />} style={{ marginTop: space.md }} hint="24-hour time, e.g. 08:30" />
 
-      {/* Date & Time */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>📅 Travel Date & Time</Text>
-        <View style={styles.dateRow}>
-          <View style={styles.dateField}>
-            <Text style={styles.fieldLabel}>Date</Text>
-            <TextInput
-              style={styles.fieldInput}
-              placeholder="DD/MM/YYYY"
-              value={startDate}
-              onChangeText={setStartDate}
-              keyboardType="numeric"
-            />
+          <SectionHeader title="Trip details" />
+          <Card padded={false}>
+            {tripMode === 'long' ? <Stepper label="Days" value={days} onChange={setDays} min={1} max={30} /> : null}
+            <Stepper label="Passengers" value={passengers} onChange={setPassengers} min={1} max={selectedVehicle.seats} />
+          </Card>
+          <Txt variant="caption" style={{ marginTop: space.xs }}>{selectedVehicle.name} seats up to {selectedVehicle.seats}.</Txt>
+
+          <SectionHeader title="Vehicle" />
+          <View style={{ gap: space.xs }}>
+            {VEHICLE_TYPES.map((v) => (
+              <RadioRow
+                key={v.id}
+                leading={<View style={{ width: 64, alignItems: 'center' }}><VehicleArt type={v.id} width={60} paint={selectedVehicle.id === v.id ? colors.gold : '#D9CBB4'} /></View>}
+                title={v.name}
+                subtitle={`${v.seats} seats · GH₵${tripMode === 'long' ? `${v.pricePerDay}/day` : `${v.baseFare} + ${v.pricePerKm}/km`}`}
+                selected={selectedVehicle.id === v.id}
+                onPress={() => { setSelectedVehicle(v); setVehicleType(v.id); setPassengers((p) => Math.min(p, v.seats)); }}
+              />
+            ))}
           </View>
-          <View style={styles.dateField}>
-            <Text style={styles.fieldLabel}>Time</Text>
-            <TextInput
-              style={styles.fieldInput}
-              placeholder="HH:MM"
-              value={startTime}
-              onChangeText={setStartTime}
-            />
-          </View>
+
+          <SectionHeader title="Notes for the driver" />
+          <TextField placeholder="Child seat, extra luggage, airport pickup…" multiline value={notes} onChangeText={setNotes} />
         </View>
 
-        {tripMode === 'long' && (
-          <View style={styles.daysSection}>
-            <Text style={styles.fieldLabel}>Number of Days</Text>
-            <View style={styles.daysRow}>
-              <TouchableOpacity style={styles.dayBtn} onPress={() => setDays(Math.max(1, days - 1))}>
-                <Text style={styles.dayBtnText}>−</Text>
-              </TouchableOpacity>
-              <Text style={styles.daysValue}>{days} {days === 1 ? 'day' : 'days'}</Text>
-              <TouchableOpacity style={styles.dayBtn} onPress={() => setDays(days + 1)}>
-                <Text style={styles.dayBtnText}>+</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
+        {isTablet ? (
+          <View style={{ width: 340, marginTop: space.xxl }}>{summary ?? (
+            <Card variant="flat"><Txt variant="small" align="center">Choose a destination to see your estimate.</Txt></Card>
+          )}</View>
+        ) : summary ? <View style={{ marginTop: space.xl }}>{summary}</View> : null}
       </View>
 
-      {/* Passengers */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>👥 Passengers</Text>
-        <View style={styles.daysRow}>
-          <TouchableOpacity style={styles.dayBtn} onPress={() => setPassengers(Math.max(1, passengers - 1))}>
-            <Text style={styles.dayBtnText}>−</Text>
-          </TouchableOpacity>
-          <Text style={styles.daysValue}>{passengers} {passengers === 1 ? 'passenger' : 'passengers'}</Text>
-          <TouchableOpacity style={styles.dayBtn} onPress={() => setPassengers(Math.min(selectedVehicle.seats, passengers + 1))}>
-            <Text style={styles.dayBtnText}>+</Text>
-          </TouchableOpacity>
-        </View>
-        <Text style={styles.seatsHint}>Max {selectedVehicle.seats} seats for selected vehicle</Text>
-      </View>
-
-      {/* Vehicle selection */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>🚗 Choose Vehicle</Text>
-        {VEHICLE_TYPES.map((v) => (
-          <TouchableOpacity
-            key={v.id}
-            style={[styles.vehicleRow, selectedVehicle.id === v.id && styles.vehicleRowActive]}
-            onPress={() => { setSelectedVehicle(v); setVehicleType(v.id); }}>
-            <Text style={styles.vehicleIcon}>{v.icon}</Text>
-            <View style={styles.vehicleInfo}>
-              <Text style={[styles.vehicleName, selectedVehicle.id === v.id && styles.vehicleNameActive]}>
-                {v.name}
-              </Text>
-              <Text style={styles.vehicleDesc}>{v.description}</Text>
-              <View style={styles.featureRow}>
-                {v.features.map((f) => (
-                  <View key={f} style={styles.featureChip}>
-                    <Text style={styles.featureText}>{f}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-            <View style={styles.vehiclePrice}>
-              <Text style={[styles.vehiclePriceMain, selectedVehicle.id === v.id && styles.vehiclePriceActive]}>
-                GH₵{tripMode === 'long' ? v.pricePerDay : v.baseFare}
-              </Text>
-              <Text style={styles.vehiclePriceSub}>
-                {tripMode === 'long' ? '/day' : 'base'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* Notes */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>📝 Special Requests</Text>
-        <TextInput
-          style={styles.notesInput}
-          placeholder="e.g. Need child seat, extra luggage space, airport pickup..."
-          multiline
-          numberOfLines={3}
-          value={notes}
-          onChangeText={setNotes}
-        />
-      </View>
-
-      {/* Price summary */}
-      {toCity ? (
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryTitle}>Estimated Cost</Text>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Vehicle</Text>
-            <Text style={styles.summaryValue}>{selectedVehicle.name}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Route</Text>
-            <Text style={styles.summaryValue}>{fromCity.split(',')[0]} → {toCity.split(',')[0]}</Text>
-          </View>
-          {tripMode === 'long' && (
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Duration</Text>
-              <Text style={styles.summaryValue}>{days} {days === 1 ? 'day' : 'days'}</Text>
-            </View>
-          )}
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Distance</Text>
-            <Text style={styles.summaryValue}>~{estimatedKm} km</Text>
-          </View>
-          <View style={[styles.summaryRow, styles.summaryTotal]}>
-            <Text style={styles.summaryTotalLabel}>Total Estimate</Text>
-            <Text style={styles.summaryTotalValue}>GH₵{estimatedPrice.toFixed(0)}</Text>
-          </View>
-          <Text style={styles.summaryNote}>* Final price confirmed by driver. Fuel included.</Text>
-        </View>
-      ) : null}
-
-      <TouchableOpacity style={styles.btn} onPress={handleConfirm}>
-        <Text style={styles.btnText}>Continue to Confirm</Text>
-      </TouchableOpacity>
-
-      {/* City picker modal */}
-      <Modal visible={!!cityModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>
-              {cityModal === 'from' ? 'Select Pickup City' : 'Select Destination'}
-            </Text>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search city or region..."
-              value={citySearch}
-              onChangeText={setCitySearch}
-              autoFocus
-            />
+      <Modal visible={!!cityModal} animationType="fade" transparent onRequestClose={() => setCityModal(null)}>
+        <Pressable style={styles.overlay} onPress={() => setCityModal(null)}>
+          <Pressable style={styles.sheet}>
+            <Row justify="space-between" style={{ marginBottom: space.md }}>
+              <Txt variant="h2">{cityModal === 'from' ? 'Pickup city' : 'Destination city'}</Txt>
+              <IconButton icon="close" variant="soft" size={36} onPress={() => setCityModal(null)} accessibilityLabel="Close" />
+            </Row>
+            <TextField placeholder="Search city or region" value={citySearch} onChangeText={setCitySearch} autoFocus
+              prefix={<Icon name="search" size={18} color={colors.muted} />} />
             <FlatList
+              style={{ marginTop: space.sm }}
               data={filteredCities}
               keyExtractor={(c) => c.name}
+              keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => (
-                <TouchableOpacity style={styles.cityOption} onPress={() => selectCity(item)}>
-                  <Text style={styles.cityOptionIcon}>📍</Text>
-                  <View>
-                    <Text style={styles.cityOptionName}>{item.name}</Text>
-                    <Text style={styles.cityOptionRegion}>{item.region} Region</Text>
+                <Pressable onPress={() => selectCity(item)} style={({ hovered }: any) => [styles.cityOption, hovered && { backgroundColor: colors.surfaceAlt }]}>
+                  <IconTile icon="pin" tone="neutral" size={36} />
+                  <View style={{ flex: 1 }}>
+                    <Txt variant="bodyStrong">{item.name}</Txt>
+                    <Txt variant="caption">{item.region} Region</Txt>
                   </View>
-                </TouchableOpacity>
+                </Pressable>
               )}
             />
-            <TouchableOpacity style={styles.modalClose} onPress={() => setCityModal(null)}>
-              <Text style={styles.modalCloseText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  modeRow: { flexDirection: 'row', gap: 12, padding: 16 },
-  modeCard: {
-    flex: 1, borderRadius: 14, borderWidth: 2, borderColor: COLORS.lightGray,
-    padding: 14, alignItems: 'center', backgroundColor: COLORS.white,
-  },
-  modeCardActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  modeIcon: { fontSize: 28, marginBottom: 6 },
-  modeLabel: { fontSize: 14, fontWeight: '800', color: COLORS.textLight },
-  modeLabelActive: { color: COLORS.primary },
-  modeSub: { fontSize: 11, color: COLORS.gray, marginTop: 2, textAlign: 'center' },
-  modeSubActive: { color: COLORS.accent },
-  card: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 14,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text, marginBottom: 14 },
-  cityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  cityRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
+  cityRowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
   cityDot: { width: 12, height: 12, borderRadius: 6 },
-  cityInfo: { flex: 1 },
-  cityLabel: { fontSize: 11, color: COLORS.textLight, marginBottom: 2 },
-  cityValue: { fontSize: 15, fontWeight: '600', color: COLORS.text },
-  cityPlaceholder: { color: COLORS.textLight, fontWeight: '400' },
-  cityArrow: { fontSize: 20, color: COLORS.textLight },
-  routeDivider: { height: 1, backgroundColor: COLORS.lightGray, marginVertical: 8, marginLeft: 24 },
-  distanceBadge: {
-    backgroundColor: '#FFF3CC', borderRadius: 8, paddingHorizontal: 10,
-    paddingVertical: 4, alignSelf: 'flex-start', marginTop: 8,
+  day: {
+    width: 84, paddingVertical: space.sm, borderRadius: radius.md, alignItems: 'center', gap: 2,
+    backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.border,
   },
-  distanceText: { fontSize: 12, color: COLORS.primary, fontWeight: '700' },
-  dateRow: { flexDirection: 'row', gap: 12 },
-  dateField: { flex: 1 },
-  fieldLabel: { fontSize: 12, color: COLORS.textLight, marginBottom: 6 },
-  fieldInput: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 10,
-    paddingHorizontal: 12, height: 46, fontSize: 14, color: COLORS.text,
+  dayActive: { backgroundColor: colors.gold, borderColor: colors.gold },
+  stepper: { paddingHorizontal: space.lg, paddingVertical: space.sm, minHeight: 60 },
+  overlay: { flex: 1, backgroundColor: 'rgba(28,20,16,0.45)', justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: {
+    width: '100%', maxWidth: 520, maxHeight: '80%', backgroundColor: colors.canvas, padding: space.lg,
+    borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, ...shadow.lg,
   },
-  daysSection: { marginTop: 14 },
-  daysRow: { flexDirection: 'row', alignItems: 'center', gap: 20, marginTop: 8 },
-  dayBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: '#FFF3CC', justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1.5, borderColor: COLORS.primary,
-  },
-  dayBtnText: { fontSize: 22, color: COLORS.primary, fontWeight: '700', lineHeight: 26 },
-  daysValue: { fontSize: 18, fontWeight: '800', color: COLORS.text, minWidth: 120, textAlign: 'center' },
-  seatsHint: { fontSize: 12, color: COLORS.textLight, marginTop: 8 },
-  vehicleRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 12,
-    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  vehicleRowActive: { backgroundColor: '#FFF3CC', borderRadius: 12, paddingHorizontal: 8, marginHorizontal: -8 },
-  vehicleIcon: { fontSize: 32, marginTop: 2 },
-  vehicleInfo: { flex: 1 },
-  vehicleName: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  vehicleNameActive: { color: COLORS.primary },
-  vehicleDesc: { fontSize: 12, color: COLORS.textLight, marginTop: 2, marginBottom: 6 },
-  featureRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  featureChip: {
-    backgroundColor: COLORS.lightGray, borderRadius: 6,
-    paddingHorizontal: 6, paddingVertical: 2,
-  },
-  featureText: { fontSize: 10, color: COLORS.text, fontWeight: '600' },
-  vehiclePrice: { alignItems: 'flex-end', minWidth: 60 },
-  vehiclePriceMain: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  vehiclePriceActive: { color: COLORS.primary },
-  vehiclePriceSub: { fontSize: 11, color: COLORS.textLight },
-  notesInput: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: COLORS.text,
-    minHeight: 80, textAlignVertical: 'top',
-  },
-  summaryCard: {
-    backgroundColor: '#FFF3CC', borderRadius: 16, padding: 16,
-    marginHorizontal: 16, marginBottom: 14,
-  },
-  summaryTitle: { fontSize: 15, fontWeight: '800', color: COLORS.primary, marginBottom: 12 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  summaryLabel: { fontSize: 13, color: COLORS.textLight },
-  summaryValue: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  summaryTotal: { borderTopWidth: 1, borderTopColor: COLORS.primary, paddingTop: 10, marginTop: 4 },
-  summaryTotalLabel: { fontSize: 15, fontWeight: '700', color: COLORS.primary },
-  summaryTotalValue: { fontSize: 22, fontWeight: '900', color: COLORS.primary },
-  summaryNote: { fontSize: 11, color: COLORS.textLight, marginTop: 8, fontStyle: 'italic' },
-  btn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 18,
-    alignItems: 'center', marginHorizontal: 16, marginBottom: 8,
-  },
-  btnText: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalSheet: {
-    backgroundColor: COLORS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 20, maxHeight: '80%',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: COLORS.text, marginBottom: 14, textAlign: 'center' },
-  searchInput: {
-    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: 12,
-    paddingHorizontal: 14, height: 48, fontSize: 15, color: COLORS.text, marginBottom: 12,
-  },
-  cityOption: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  cityOptionIcon: { fontSize: 20 },
-  cityOptionName: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  cityOptionRegion: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  modalClose: { paddingVertical: 16, alignItems: 'center', marginTop: 8 },
-  modalCloseText: { color: COLORS.error, fontWeight: '700', fontSize: 15 },
+  cityOption: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: radius.sm },
 });

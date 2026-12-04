@@ -1,139 +1,132 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { COLORS } from '../../utils/constants';
+import React, { useCallback, useMemo, useState } from 'react';
+import { RefreshControl, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { getDriverEarnings } from '../../services/api';
+import { tokenRole } from '../../services/socket';
+import {
+  AppBar, Card, colors, EmptyState, Icon, ListGroup, ListItem, radius, Row, Screen, SectionHeader, Segmented, space, Stat, Txt,
+} from '../../ui';
 
-const MOCK_EARNINGS = [
-  { id: 'e1', date: 'Today', trips: 8, gross: 420, commission: 84, net: 336 },
-  { id: 'e2', date: 'Yesterday', trips: 6, gross: 310, commission: 62, net: 248 },
-  { id: 'e3', date: 'Mon', trips: 10, gross: 530, commission: 106, net: 424 },
-  { id: 'e4', date: 'Sun', trips: 5, gross: 260, commission: 52, net: 208 },
-  { id: 'e5', date: 'Sat', trips: 12, gross: 640, commission: 128, net: 512 },
-];
+type Row = { created_at: string; gross_amount: number; net_amount: number };
+type Period = 'week' | 'month' | 'all';
 
-const PERIODS = ['This Week', 'This Month', 'All Time'];
+// Demo rows for builds without a backend.
+const DEMO: Row[] = [0, 1, 2, 3, 4, 5, 6].flatMap((d) =>
+  Array.from({ length: [8, 6, 10, 5, 12, 7, 9][d] }, (_, i) => {
+    const t = new Date(); t.setDate(t.getDate() - d); t.setHours(8 + i);
+    const gross = 35 + ((d * 7 + i * 13) % 40);
+    return { created_at: t.toISOString(), gross_amount: gross, net_amount: Math.round(gross * 0.8) };
+  }));
 
-export default function DriverEarningsScreen({ navigation }: any) {
-  const [period, setPeriod] = useState('This Week');
+const dayKey = (iso: string) => new Date(iso).toDateString();
+const dayLabel = (key: string) => {
+  const d = new Date(key); const today = new Date();
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (key === today.toDateString()) return 'Today';
+  if (key === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+};
 
-  const totalNet = MOCK_EARNINGS.reduce((s, e) => s + e.net, 0);
-  const totalTrips = MOCK_EARNINGS.reduce((s, e) => s + e.trips, 0);
-  const totalGross = MOCK_EARNINGS.reduce((s, e) => s + e.gross, 0);
+export default function DriverEarningsScreen() {
+  const live = tokenRole() === 'driver';
+  const [period, setPeriod] = useState<Period>('week');
+  const [rows, setRows] = useState<Row[]>(live ? [] : DEMO);
+  const [lifetime, setLifetime] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!live) return;
+    try {
+      const res = await getDriverEarnings();
+      setRows((res.data?.earnings ?? []).map((e: any) => ({
+        created_at: e.created_at, gross_amount: Number(e.gross_amount), net_amount: Number(e.net_amount),
+      })));
+      setLifetime(Number(res.data?.totalEarnings ?? 0));
+    } catch { /* keep current */ }
+  }, [live]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const inPeriod = useMemo(() => {
+    const since = new Date();
+    if (period === 'week') since.setDate(since.getDate() - 6);
+    else if (period === 'month') since.setDate(since.getDate() - 29);
+    since.setHours(0, 0, 0, 0);
+    return period === 'all' ? rows : rows.filter((r) => new Date(r.created_at) >= since);
+  }, [rows, period]);
+
+  const days = useMemo(() => {
+    const map = new Map<string, { net: number; gross: number; trips: number }>();
+    for (const r of inPeriod) {
+      const k = dayKey(r.created_at);
+      const d = map.get(k) ?? { net: 0, gross: 0, trips: 0 };
+      d.net += r.net_amount; d.gross += r.gross_amount; d.trips += 1;
+      map.set(k, d);
+    }
+    return [...map.entries()].sort((a, b) => +new Date(b[0]) - +new Date(a[0]));
+  }, [inPeriod]);
+
+  const totalNet = inPeriod.reduce((s, r) => s + r.net_amount, 0);
+  const totalGross = inPeriod.reduce((s, r) => s + r.gross_amount, 0);
+  const chart = days.slice(0, 7).reverse();
+  const max = Math.max(1, ...chart.map(([, d]) => d.net));
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>My Earnings</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <Screen
+      tabBarSpace
+      header={<AppBar title="Earnings" large />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}>
+      <Segmented
+        options={[{ value: 'week', label: '7 days' }, { value: 'month', label: '30 days' }, { value: 'all', label: 'All time' }]}
+        value={period}
+        onChange={setPeriod}
+      />
 
-      {/* Period selector */}
-      <View style={styles.periodRow}>
-        {PERIODS.map((p) => (
-          <TouchableOpacity
-            key={p}
-            style={[styles.periodBtn, period === p && styles.periodBtnActive]}
-            onPress={() => setPeriod(p)}>
-            <Text style={[styles.periodText, period === p && styles.periodTextActive]}>{p}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* Summary cards */}
-      <View style={styles.summaryRow}>
-        <View style={[styles.summaryCard, { backgroundColor: COLORS.primary }]}>
-          <Text style={styles.summaryValue}>GH₵{totalNet}</Text>
-          <Text style={styles.summaryLabel}>Net Earnings</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, { color: COLORS.primary }]}>{totalTrips}</Text>
-          <Text style={styles.summaryLabel}>Total Trips</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, { color: COLORS.primary }]}>GH₵{totalGross}</Text>
-          <Text style={styles.summaryLabel}>Gross</Text>
-        </View>
-      </View>
-
-      {/* Commission note */}
-      <View style={styles.commissionNote}>
-        <Text style={styles.commissionText}>
-          💡 MABS commission: 20% per trip. You keep 80%.
-        </Text>
-      </View>
-
-      {/* Daily breakdown */}
-      <Text style={styles.sectionTitle}>Daily Breakdown</Text>
-      {MOCK_EARNINGS.map((e) => (
-        <View key={e.id} style={styles.earningRow}>
-          <View style={styles.earningLeft}>
-            <Text style={styles.earningDate}>{e.date}</Text>
-            <Text style={styles.earningTrips}>{e.trips} trips</Text>
+      <View style={styles.hero}>
+        <Txt variant="overline" color={colors.onDarkMuted}>You earned</Txt>
+        <Txt variant="display" color={colors.onDark} style={{ marginTop: 4 }}>GH₵{Math.round(totalNet).toLocaleString()}</Txt>
+        {chart.length ? (
+          <View style={styles.chart}>
+            {chart.map(([k, d]) => (
+              <View key={k} style={styles.barCol}>
+                <View style={[styles.bar, { height: `${(d.net / max) * 100}%` }, k === new Date().toDateString() && { backgroundColor: colors.gold }]} />
+                <Txt variant="caption" color={colors.onDarkMuted}>{new Date(k).toLocaleDateString([], { weekday: 'short' })}</Txt>
+              </View>
+            ))}
           </View>
-          <View style={styles.earningRight}>
-            <Text style={styles.earningNet}>GH₵{e.net}</Text>
-            <Text style={styles.earningGross}>Gross: GH₵{e.gross}</Text>
-          </View>
-        </View>
-      ))}
+        ) : null}
+      </View>
 
-      {/* Payout button */}
-      <TouchableOpacity style={styles.payoutBtn}>
-        <Text style={styles.payoutBtnText}>Request Payout — GH₵{totalNet}</Text>
-      </TouchableOpacity>
-    </ScrollView>
+      <Row gap={space.xs} align="stretch" style={{ marginTop: space.md }}>
+        <Stat label="Trips" value={String(inPeriod.length)} />
+        <Stat label="Fares collected" value={`GH₵${Math.round(totalGross)}`} />
+        {lifetime != null ? <Stat label="Lifetime" value={`GH₵${Math.round(lifetime)}`} /> : null}
+      </Row>
+
+      <Card variant="tinted" style={styles.note}>
+        <Icon name="info" size={18} color={colors.goldText} />
+        <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>MABS keeps a 20% commission per trip. You keep 80%, paid to your wallet.</Txt>
+      </Card>
+
+      <SectionHeader title="By day" />
+      {days.length ? (
+        <ListGroup>
+          {days.map(([k, d]) => (
+            <ListItem key={k} icon="calendar" title={dayLabel(k)} subtitle={`${d.trips} ${d.trips === 1 ? 'trip' : 'trips'} · GH₵${Math.round(d.gross)} in fares`}
+              right={<Txt variant="bodyStrong" color={colors.success}>GH₵{Math.round(d.net)}</Txt>} />
+          ))}
+        </ListGroup>
+      ) : (
+        <EmptyState icon="money" title="No earnings yet" message="Completed trips and your share of each fare will show up here." />
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
-  },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  periodRow: { flexDirection: 'row', padding: 16, gap: 8 },
-  periodBtn: {
-    flex: 1, paddingVertical: 10, borderRadius: 10,
-    borderWidth: 1.5, borderColor: COLORS.lightGray, alignItems: 'center',
-  },
-  periodBtnActive: { borderColor: COLORS.primary, backgroundColor: '#FFF3CC' },
-  periodText: { fontSize: 12, color: COLORS.textLight, fontWeight: '600' },
-  periodTextActive: { color: COLORS.primary },
-  summaryRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 14 },
-  summaryCard: {
-    flex: 1, borderRadius: 14, padding: 14, alignItems: 'center',
-    backgroundColor: COLORS.white,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, elevation: 2,
-  },
-  summaryValue: { fontSize: 18, fontWeight: '900', color: COLORS.white, marginBottom: 4 },
-  summaryLabel: { fontSize: 10, color: COLORS.textLight, textAlign: 'center' },
-  commissionNote: {
-    backgroundColor: '#FFF8E1', borderRadius: 10, padding: 12,
-    marginHorizontal: 16, marginBottom: 16,
-  },
-  commissionText: { fontSize: 12, color: '#F57F17' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, paddingHorizontal: 16, marginBottom: 10 },
-  earningRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    backgroundColor: COLORS.white, borderRadius: 12, padding: 16,
-    marginHorizontal: 16, marginBottom: 10,
-    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
-  },
-  earningLeft: {},
-  earningDate: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  earningTrips: { fontSize: 12, color: COLORS.textLight, marginTop: 2 },
-  earningRight: { alignItems: 'flex-end' },
-  earningNet: { fontSize: 18, fontWeight: '900', color: COLORS.primary },
-  earningGross: { fontSize: 11, color: COLORS.textLight, marginTop: 2 },
-  payoutBtn: {
-    backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 16,
-    alignItems: 'center', marginHorizontal: 16, marginTop: 8,
-  },
-  payoutBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '800' },
+  hero: { marginTop: space.lg, backgroundColor: colors.espresso, borderRadius: radius.xl, padding: space.xl },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, height: 120, marginTop: space.xl },
+  barCol: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  bar: { width: '100%', maxWidth: 36, borderRadius: 8, backgroundColor: 'rgba(212,160,23,0.35)', minHeight: 6 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.md, padding: space.md },
 });

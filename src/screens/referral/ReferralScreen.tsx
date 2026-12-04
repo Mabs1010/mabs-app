@@ -1,119 +1,77 @@
-import React from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity,
-  Share, ScrollView,
-} from 'react-native';
-import { COLORS } from '../../utils/constants';
+import React, { useEffect, useState } from 'react';
+import { Share, StyleSheet, View } from 'react-native';
 import { useAuthStore } from '../../store/authStore';
+import { getReferrals } from '../../services/api';
+import { isLiveSession } from '../../services/socket';
+import { AppBar, Button, Card, colors, IconTile, radius, Row, Screen, SectionHeader, space, Stat, Txt } from '../../ui';
+
+const STEPS = [
+  { title: 'Share your code', text: 'Send it to friends by WhatsApp, SMS or anywhere.' },
+  { title: 'They take a ride', text: 'Your friend signs up and completes their first trip.' },
+  { title: 'You both get GH₵10', text: 'Credit lands in both wallets automatically.' },
+];
 
 export default function ReferralScreen({ navigation }: any) {
   const user = useAuthStore((s) => s.user);
-  const referralCode = `MABS${user?.id?.slice(0, 6).toUpperCase() ?? 'GHANA'}`;
+  const [stats, setStats] = useState<{ code: string | null; joined: number; earned: number } | null>(null);
+  useEffect(() => {
+    if (!isLiveSession()) return;
+    getReferrals().then((r) => setStats(r.data)).catch(() => {});
+  }, []);
+  const referralCode = stats?.code ?? user?.referralCode ?? `MABS${user?.id?.slice(0, 6).toUpperCase() ?? 'GHANA'}`;
 
   const handleShare = async () => {
-    await Share.share({
-      message: `🚗 Join me on MABS — Ghana's fastest ride app! Use my code ${referralCode} and get GH₵10 off your first ride. Download: https://mabsgh.com/app`,
-    });
+    try {
+      await Share.share({
+        message: `Join me on MABS. Sign up with my code ${referralCode} and we both get GH₵10 after your first ride: https://mabsgh.com/app`,
+      });
+    } catch { /* share sheet dismissed or unsupported */ }
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Refer & Earn</Text>
-        <View style={{ width: 32 }} />
-      </View>
-
+    <Screen width="narrow" header={<AppBar title="Refer a friend" onBack={() => navigation.goBack()} />}>
       <View style={styles.hero}>
-        <Text style={styles.heroIcon}>🎁</Text>
-        <Text style={styles.heroTitle}>Earn GH₵10 per referral</Text>
-        <Text style={styles.heroSub}>
-          Share your code with friends. When they complete their first ride, you both get GH₵10 credit.
-        </Text>
+        <IconTile icon="gift" tone="dark" size={72} />
+        <Txt variant="h1" align="center" style={{ marginTop: space.lg }}>Give GH₵10, get GH₵10</Txt>
+        <Txt variant="body" color={colors.inkSoft} align="center" style={{ marginTop: space.xs, maxWidth: 340 }}>
+          When a friend takes their first MABS ride with your code, you both get wallet credit.
+        </Txt>
       </View>
 
-      <View style={styles.codeCard}>
-        <Text style={styles.codeLabel}>Your Referral Code</Text>
-        <Text style={styles.code}>{referralCode}</Text>
-        <TouchableOpacity style={styles.copyBtn} onPress={handleShare}>
-          <Text style={styles.copyBtnText}>Share Code</Text>
-        </TouchableOpacity>
-      </View>
+      <Card variant="tinted" style={{ alignItems: 'center' }}>
+        <Txt variant="overline" color={colors.goldText}>Your code</Txt>
+        <View style={styles.code}>
+          <Txt variant="h1" style={{ letterSpacing: 4 }} selectable>{referralCode}</Txt>
+        </View>
+        <Button title="Share invite" icon="share" onPress={handleShare} />
+      </Card>
 
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>0</Text>
-          <Text style={styles.statLabel}>Friends Invited</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>GH₵0</Text>
-          <Text style={styles.statLabel}>Total Earned</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>GH₵0</Text>
-          <Text style={styles.statLabel}>Pending</Text>
-        </View>
-      </View>
+      <Row gap={space.xs} align="stretch" style={{ marginTop: space.lg }}>
+        <Stat label="Friends joined" value={String(stats?.joined ?? 0)} />
+        <Stat label="Earned" value={`GH₵${stats?.earned ?? 0}`} />
+      </Row>
 
-      <View style={styles.stepsCard}>
-        <Text style={styles.stepsTitle}>How it works</Text>
-        {[
-          { step: '1', text: 'Share your code with a friend' },
-          { step: '2', text: 'They sign up and complete their first ride' },
-          { step: '3', text: 'You both get GH₵10 wallet credit' },
-        ].map((s) => (
-          <View key={s.step} style={styles.stepRow}>
-            <View style={styles.stepNum}><Text style={styles.stepNumText}>{s.step}</Text></View>
-            <Text style={styles.stepText}>{s.text}</Text>
-          </View>
+      <SectionHeader title="How it works" />
+      <Card style={{ gap: space.lg }}>
+        {STEPS.map((s, i) => (
+          <Row key={s.title} gap={space.md} align="flex-start">
+            <View style={styles.num}><Txt variant="smallStrong" color={colors.espresso}>{i + 1}</Txt></View>
+            <View style={{ flex: 1 }}>
+              <Txt variant="bodyStrong">{s.title}</Txt>
+              <Txt variant="small">{s.text}</Txt>
+            </View>
+          </Row>
         ))}
-      </View>
-    </ScrollView>
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingBottom: 40 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: COLORS.white, paddingHorizontal: 20, paddingTop: 52, paddingBottom: 16,
-    borderBottomWidth: 1, borderBottomColor: COLORS.lightGray,
+  hero: { alignItems: 'center', paddingVertical: space.xl },
+  code: {
+    width: '100%', alignItems: 'center', paddingVertical: space.lg, marginVertical: space.md, borderRadius: radius.md,
+    borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.gold, backgroundColor: colors.surface,
   },
-  back: { fontSize: 24, color: COLORS.primary, fontWeight: '700' },
-  title: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  hero: { alignItems: 'center', padding: 32 },
-  heroIcon: { fontSize: 64, marginBottom: 16 },
-  heroTitle: { fontSize: 24, fontWeight: '800', color: COLORS.text, marginBottom: 10, textAlign: 'center' },
-  heroSub: { fontSize: 14, color: COLORS.textLight, textAlign: 'center', lineHeight: 22 },
-  codeCard: {
-    backgroundColor: COLORS.primary, borderRadius: 20, padding: 24,
-    marginHorizontal: 16, alignItems: 'center', marginBottom: 16,
-  },
-  codeLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 13, marginBottom: 8 },
-  code: { color: COLORS.white, fontSize: 32, fontWeight: '900', letterSpacing: 4, marginBottom: 20 },
-  copyBtn: { backgroundColor: COLORS.white, borderRadius: 12, paddingHorizontal: 32, paddingVertical: 12 },
-  copyBtnText: { color: COLORS.primary, fontWeight: '800', fontSize: 15 },
-  statsRow: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 16 },
-  statCard: {
-    flex: 1, backgroundColor: COLORS.white, borderRadius: 14, padding: 14, alignItems: 'center',
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, elevation: 2,
-  },
-  statValue: { fontSize: 20, fontWeight: '800', color: COLORS.primary, marginBottom: 4 },
-  statLabel: { fontSize: 11, color: COLORS.textLight, textAlign: 'center' },
-  stepsCard: {
-    backgroundColor: COLORS.white, borderRadius: 16, padding: 20,
-    marginHorizontal: 16,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
-  },
-  stepsTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 16 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 14 },
-  stepNum: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: '#FFF3CC', justifyContent: 'center', alignItems: 'center',
-  },
-  stepNumText: { fontSize: 14, fontWeight: '800', color: COLORS.primary },
-  stepText: { flex: 1, fontSize: 14, color: COLORS.text, lineHeight: 20 },
+  num: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
 });
