@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import AnimatedAvatar from '../../components/AnimatedAvatar';
 import { useAuthStore } from '../../store/authStore';
-import { isLiveSession, useSocketEvent } from '../../services/socket';
+import { isLiveSession, joinAdmins, useSocketEvent } from '../../services/socket';
+import AdminGate from '../../components/AdminGate';
 import {
+  clearAdminToken, getAdminToken,
   adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminResolveSos, adminSetHireStatus, adminSosAlerts, adminStats,
 } from '../../services/api';
 import { VEHICLE_TYPES } from '../../utils/constants';
@@ -58,16 +60,23 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const [rejecting, setRejecting] = useState<any | null>(null);
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<string | null>(null);
+  // Real admins pass two-step sign-in (authenticator code) before anything loads.
+  const [unlocked, setUnlocked] = useState(() => !live || !!getAdminToken());
+  useEffect(() => {
+    const t = getAdminToken();
+    if (live && t) joinAdmins(t);
+  }, [live]);
 
   const load = useCallback(async () => {
-    if (!live) return;
+    if (!live || !unlocked) return;
     try {
       const [s, d, h, a] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending'), adminSosAlerts('open')]);
       setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []); setSos(a.data.alerts ?? []);
     } catch (err: any) {
+      if (err?.response?.data?.code === 'ADMIN_2FA_REQUIRED') { clearAdminToken(); setUnlocked(false); return; }
       Alert.alert("Couldn't load admin data", err?.response?.data?.error ?? 'Check your connection.');
     }
-  }, [live]);
+  }, [live, unlocked]);
   useEffect(() => { load(); }, [load]);
 
   // Live SOS alerts. A new one jumps to the top and pops a dialog.
@@ -78,8 +87,8 @@ export default function AdminDashboardScreen({ navigation }: any) {
       { text: 'Later', style: 'cancel' },
       { text: 'View', onPress: () => setTab('sos') },
     ]);
-  }, live);
-  useSocketEvent<any>('sos_update', ({ id }) => setSos((prev) => prev.filter((x) => x.id !== id)), live);
+  }, live && unlocked);
+  useSocketEvent<any>('sos_update', ({ id }) => setSos((prev) => prev.filter((x) => x.id !== id)), live && unlocked);
 
   const act = async (key: string, fn: () => Promise<any>, after: () => void, done: string) => {
     if (!live) { after(); Alert.alert(done, 'Demo only: nothing was saved.'); return; }
@@ -113,6 +122,14 @@ export default function AdminDashboardScreen({ navigation }: any) {
     { label: 'Applications to review', value: String(stats.pendingApplications), icon: 'id-card', tone: 'warning' },
     { label: 'Hire bookings to confirm', value: String(stats.pendingHires), icon: 'clipboard', tone: 'warning' },
   ] : [];
+
+  if (live && !unlocked) {
+    return (
+      <Screen header={<AppBar title="Admin" subtitle="Verify it's you" onBack={() => navigation.goBack()} />}>
+        <AdminGate onUnlocked={() => setUnlocked(true)} />
+      </Screen>
+    );
+  }
 
   return (
     <Screen

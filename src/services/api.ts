@@ -1,14 +1,26 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/authStore';
 import { DEV_TOKEN } from '../utils/devMode';
 
-// Set EXPO_PUBLIC_API_URL in mabs-app/.env (e.g. http://192.168.1.20:3000/api)
-// instead of editing this file whenever your PC's Wi-Fi IP changes.
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ??
-  (__DEV__ ? 'http://10.232.59.80:3000/api' : 'https://api.mabsgh.com/api');
+/**
+ * Where the API lives. Set EXPO_PUBLIC_API_URL (EAS environment variables for
+ * builds, mabs-app/.env locally).
+ *
+ * In development, "auto" as the host means "the computer running Expo": the
+ * phone uses the address it loaded the app from, the web preview uses the
+ * page's own host. So a changed Wi-Fi address no longer breaks the app.
+ *   EXPO_PUBLIC_API_URL=http://auto:3000/api
+ */
+const devHost = () => {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return window.location.hostname;
+  const uri: string | undefined = Constants.expoConfig?.hostUri ?? (Constants as any).expoGoConfig?.debuggerHost;
+  return uri ? uri.split(':')[0] : 'localhost';
+};
+const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? 'http://auto:3000/api' : 'https://api.mabsgh.com/api');
+export const API_BASE_URL = RAW_API_URL.replace('://auto', `://${devHost()}`);
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -16,10 +28,27 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+// ── Admin two-step sign-in ──
+// The admin token (from the authenticator-app code) is kept in memory only:
+// it is gone when the app closes, and it is tied to the account that got it.
+let adminSession: { token: string; userId: string; expires: number } | null = null;
+export const setAdminToken = (token: string, expiresInSec: number) => {
+  const userId = useAuthStore.getState().user?.id ?? '';
+  adminSession = { token, userId, expires: Date.now() + expiresInSec * 1000 - 60_000 };
+};
+export const getAdminToken = () => {
+  const s = adminSession;
+  if (!s || s.expires < Date.now() || s.userId !== useAuthStore.getState().user?.id) return null;
+  return s.token;
+};
+export const clearAdminToken = () => { adminSession = null; };
+
 // Attach token to every request
 api.interceptors.request.use(async (config) => {
   const token = await AsyncStorage.getItem('token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  const admin = config.url?.startsWith('/admin/') ? getAdminToken() : null;
+  if (admin) config.headers['X-Admin-Token'] = admin;
   return config;
 });
 
@@ -31,7 +60,10 @@ api.interceptors.response.use(
     // navigator actually switches back to the login screens. (Previously only
     // AsyncStorage was cleared and the UI stayed "logged in" with no token.)
     // The dev-only skip-login token is exempt so demo mode keeps working.
-    if (err.response?.status === 401 && useAuthStore.getState().token !== DEV_TOKEN) {
+    // Admin two-step sign-in errors are about the authenticator code, not the
+    // session, so they never sign the person out.
+    const adminStep = err.config?.url?.startsWith('/admin-auth/') || err.response?.data?.code === 'ADMIN_2FA_REQUIRED';
+    if (err.response?.status === 401 && !adminStep && useAuthStore.getState().token !== DEV_TOKEN) {
       await useAuthStore.getState().logout();
     }
     return Promise.reject(err);
@@ -187,6 +219,9 @@ export const getDriverDocuments = () => api.get('/drivers/documents');
 export const uploadProfilePhoto = async (uri: string) => api.post('/auth/photo', await imageForm(uri), multipart);
 
 // ── Admin ───────────────────────────────────────────────────
+export const adminAuthStatus = () => api.get('/admin-auth/status');
+export const adminAuthSetup = () => api.post('/admin-auth/setup');
+export const adminAuthVerify = (code: string) => api.post('/admin-auth/verify', { code });
 export const adminStats = () => api.get('/admin/stats');
 export const adminDrivers = (status: 'pending' | 'approved' | 'rejected') => api.get('/admin/drivers', { params: { status } });
 export const adminApproveDriver = (id: string) => api.post(`/admin/drivers/${id}/approve`);

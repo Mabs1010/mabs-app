@@ -44,6 +44,7 @@ export function connectSocket(token: string) {
   socket.on('connect', () => {
     useSocketStatus.setState({ status: 'online' });
     rooms.forEach((id) => socket?.emit('join_ride', id));
+    if (adminRoomToken) socket?.emit('admin_join', adminRoomToken);
   });
   socket.on('disconnect', () => useSocketStatus.setState({ status: 'connecting' }));
   // Chat is collected app-wide so messages that arrive while the chat screen
@@ -70,10 +71,18 @@ export function disconnectSocket() {
   socket = null;
   socketToken = null;
   rooms.clear();
+  adminRoomToken = null;
   useSocketStatus.setState({ status: 'offline' });
 }
 
 export const getSocket = () => socket;
+
+// Live SOS alerts for admins, after two-step sign-in (re-sent on reconnect).
+let adminRoomToken: string | null = null;
+export function joinAdmins(adminToken: string) {
+  adminRoomToken = adminToken;
+  if (socket?.connected) socket.emit('admin_join', adminToken);
+}
 
 export function joinRide(rideId: string) {
   rooms.add(rideId);

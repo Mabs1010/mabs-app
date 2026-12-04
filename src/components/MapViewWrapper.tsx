@@ -46,6 +46,13 @@ if (typeof document !== 'undefined' && !document.getElementById('mabs-map-css'))
 
 const MapCtx = createContext<L.Map | null>(null);
 
+/**
+ * Leaflet deletes a map's panes when it is removed. Markers/lines whose
+ * effects run just after (fast navigation, React's dev double-mount) must
+ * not touch it, or Leaflet throws "reading 'appendChild' of undefined".
+ */
+const alive = (m: L.Map | null): m is L.Map => !!m && !!(m as any)._mapPane;
+
 const zoomFor = (r: Region, heightPx: number) => {
   // latitudeDelta degrees should span the map height
   const degPerPx = r.latitudeDelta / Math.max(heightPx, 200);
@@ -88,7 +95,7 @@ export function SafeMapView(props: {
   const fitKey = fitTo?.map((p) => `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}`).join('|');
   const regionKey = `${r.latitude.toFixed(5)},${r.longitude.toFixed(5)},${r.latitudeDelta.toFixed(4)}`;
   useEffect(() => {
-    if (!map) return;
+    if (!alive(map)) return;
     const el = map.getContainer();
     if (fitTo && fitTo.length > 1) {
       const b = L.latLngBounds(fitTo.map((p) => [p.latitude, p.longitude] as [number, number]));
@@ -115,9 +122,10 @@ export function SafeMapView(props: {
 
 function UserDot({ map, at }: { map: L.Map; at: Coord }) {
   useEffect(() => {
+    if (!alive(map)) return;
     const halo = L.circleMarker([at.latitude, at.longitude], { radius: 18, stroke: false, fillColor: colors.info, fillOpacity: 0.16 }).addTo(map);
     const dot = L.circleMarker([at.latitude, at.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: colors.info, fillOpacity: 1 }).addTo(map);
-    return () => { halo.remove(); dot.remove(); };
+    return () => { if (alive(map)) { halo.remove(); dot.remove(); } };
   }, [map, at.latitude, at.longitude]);
   return null;
 }
@@ -133,14 +141,14 @@ export function SafeMarker({ coordinate, children, title }: { coordinate?: Coord
   const marker = useRef<L.Marker | null>(null);
 
   useEffect(() => {
-    if (!map || !coordinate) return;
+    if (!alive(map) || !coordinate) return;
     const icon = L.divIcon({ html: el, className: 'mabs-marker', iconSize: [0, 0] });
     marker.current = L.marker([coordinate.latitude, coordinate.longitude], { icon, title, keyboard: false, interactive: false }).addTo(map);
-    return () => { marker.current?.remove(); marker.current = null; };
+    return () => { if (alive(map)) marker.current?.remove(); marker.current = null; };
   }, [map]);
 
   useEffect(() => {
-    if (coordinate) marker.current?.setLatLng([coordinate.latitude, coordinate.longitude]);
+    if (coordinate && alive(map)) marker.current?.setLatLng([coordinate.latitude, coordinate.longitude]);
   }, [coordinate?.latitude, coordinate?.longitude]);
 
   if (!map || !coordinate || !children) return null;
@@ -153,11 +161,11 @@ export function SafePolyline({ coordinates, strokeColor = colors.espresso, strok
   const map = useContext(MapCtx);
   const key = coordinates?.map((c) => `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`).join('|');
   useEffect(() => {
-    if (!map || !coordinates || coordinates.length < 2) return;
+    if (!alive(map) || !coordinates || coordinates.length < 2) return;
     const pts = coordinates.map((c) => [c.latitude, c.longitude] as [number, number]);
     const casing = L.polyline(pts, { color: '#ffffff', weight: strokeWidth + 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
     const line = L.polyline(pts, { color: strokeColor, weight: strokeWidth, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-    return () => { casing.remove(); line.remove(); };
+    return () => { if (alive(map)) { casing.remove(); line.remove(); } };
   }, [map, key, strokeColor, strokeWidth]);
   return null;
 }
