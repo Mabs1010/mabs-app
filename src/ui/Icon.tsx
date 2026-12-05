@@ -4,7 +4,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import {
   AlarmClock, ArrowLeft, ArrowRight, ArrowUpRight, ArrowDownLeft, Award, Banknote, Bell, Briefcase,
   Bus, Calendar, CalendarDays, Camera, Car, CarFront, ChartColumn, Check, ChevronDown, ChevronRight,
-  CircleCheck, CircleX, ClipboardList, Clock, Copy, CreditCard, Crosshair, FileText, Flag, Flame,
+  CircleCheck, CircleX, ClipboardList, Clock, Copy, CreditCard, Crosshair, FileText, Flag, Flame, Fuel,
   Gem, Gift, Globe, Hand, HandCoins, Headset, House, IdCard, Info, LayoutDashboard, Lightbulb,
   LogOut, LucideIcon, Map as MapIcon, MapPin, Medal, Megaphone, Menu, MessageCircle, Minus,
   Moon, Navigation, NotebookPen, PartyPopper, Pencil, Phone, Plane, Plus, RefreshCw, Route,
@@ -42,7 +42,7 @@ const ICONS = {
   zap: Zap, flame: Flame, trending: TrendingUp, star: Star, gift: Gift, ticket: Ticket,
   party: PartyPopper, sparkles: Sparkles, shield: Shield, 'shield-check': ShieldCheck, siren: Siren,
   settings: Settings, chart: ChartColumn, dashboard: LayoutDashboard, clipboard: ClipboardList,
-  file: FileText, 'id-card': IdCard, notes: NotebookPen, lightbulb: Lightbulb, moon: Moon, sun: Sun,
+  file: FileText, 'id-card': IdCard, notes: NotebookPen, lightbulb: Lightbulb, moon: Moon, sun: Sun, fuel: Fuel,
   info: Info, lock: Lock, 'thumbs-up': ThumbsUp,
   // loyalty tiers
   award: Award, medal: Medal, trophy: Trophy, gem: Gem,

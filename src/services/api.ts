@@ -218,7 +218,12 @@ export const getDriverDocuments = () => api.get('/drivers/documents');
 
 export const uploadProfilePhoto = async (uri: string) => api.post('/auth/photo', await imageForm(uri), multipart);
 
+/** Hire day rates (inside / outside Greater Accra), set by admins. */
+export const getHireRates = () => api.get('/bookings/hire-rates', { timeout: 8000 });
+
 // ── Admin ───────────────────────────────────────────────────
+export const adminHireRates = () => api.get('/admin/hire-rates');
+export const adminSaveHireRates = (rates: Record<string, { insideAccra: number; outsideAccra: number }>) => api.put('/admin/hire-rates', { rates });
 export const adminAuthStatus = () => api.get('/admin-auth/status');
 export const adminAuthSetup = () => api.post('/admin-auth/setup');
 export const adminAuthVerify = (code: string) => api.post('/admin-auth/verify', { code });

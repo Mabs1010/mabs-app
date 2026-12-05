@@ -8,6 +8,7 @@ import {
 import { useRideStore } from '../../store/rideStore';
 import { createHireBooking, validatePromo } from '../../services/api';
 import { dmyToIso } from '../../utils/date';
+import { FUEL_POLICY, hireZone } from '../../utils/zones';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 
 // Offline/demo promo list — only used when the backend can't be reached in dev.
@@ -31,6 +32,12 @@ export default function HireConfirmScreen({ navigation }: any) {
 
   const vehicle = VEHICLE_TYPES.find((v) => v.id === hireBooking.vehicleTypeId) ?? VEHICLE_TYPES[0];
   const finalPrice = Math.max(0, hireBooking.estimatedPrice - hireBooking.promoDiscount);
+  // Hire is charged per day: a same-day trip is one day.
+  const billedDays = hireBooking.tripMode === 'long' ? Math.max(1, hireBooking.days) : 1;
+  const zone = hireZone(
+    { lat: hireBooking.pickup.latitude, lng: hireBooking.pickup.longitude },
+    { lat: hireBooking.destination.latitude, lng: hireBooking.destination.longitude },
+  );
 
   const applyDiscount = (discount: number) => {
     setHireBooking({ ...hireBooking, promoDiscount: discount });
@@ -144,13 +151,20 @@ export default function HireConfirmScreen({ navigation }: any) {
       <SectionHeader title="Price" />
       <Card>
         <KeyValue
-          label={hireBooking.tripMode === 'long' ? `GH₵${vehicle.pricePerDay} × ${hireBooking.days} ${hireBooking.days === 1 ? 'day' : 'days'}` : `Base fare + ${hireBooking.estimatedKm} km`}
+          label={`GH₵${(hireBooking.estimatedPrice / billedDays).toFixed(0)} × ${billedDays} ${billedDays === 1 ? 'day' : 'days'}`}
           value={`GH₵${hireBooking.estimatedPrice.toFixed(0)}`}
         />
+        <Txt variant="caption">{zone === 'inside' ? 'Inside Greater Accra day rate' : 'Outside Greater Accra day rate'}</Txt>
         {hireBooking.promoDiscount > 0 ? <KeyValue label="Promo discount" value={`−GH₵${hireBooking.promoDiscount}`} valueColor={colors.success} /> : null}
         <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.xs }} />
         <KeyValue label="Total" value={`GH₵${finalPrice.toFixed(0)}`} strong />
-        <Txt variant="caption" style={{ marginTop: space.xs }}>Fuel and driver included. Final price may vary slightly.</Txt>
+      </Card>
+      <Card variant="flat" style={{ marginTop: space.sm, flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+        <Icon name="fuel" size={18} color={colors.goldText} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt variant="smallStrong">Fuel policy</Txt>
+          <Txt variant="small">{FUEL_POLICY} Fuel is not included in the price.</Txt>
+        </View>
       </Card>
 
       {!promoApplied ? (

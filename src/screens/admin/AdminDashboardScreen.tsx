@@ -5,14 +5,15 @@ import { useAuthStore } from '../../store/authStore';
 import { isLiveSession, joinAdmins, useSocketEvent } from '../../services/socket';
 import AdminGate from '../../components/AdminGate';
 import {
-  clearAdminToken, getAdminToken,
+  clearAdminToken, getAdminToken, adminHireRates, adminSaveHireRates,
   adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminResolveSos, adminSetHireStatus, adminSosAlerts, adminStats,
 } from '../../services/api';
 import { VEHICLE_TYPES } from '../../utils/constants';
 import {
   Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconName, IconTile, radius, Row, Screen,
-  SectionHeader, Segmented, shadow, space, TextField, Tone, Txt, useResponsive,
+  SectionHeader, Segmented, shadow, space, TextField, Tone, Txt, useResponsive, VehicleArt,
 } from '../../ui';
+import { FUEL_POLICY } from '../../utils/zones';
 
 // ── Demo data (dev builds without an admin account) ─────────────────────────
 const DEMO_STATS = {
@@ -50,7 +51,12 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const { isDesktop } = useResponsive();
   const isAdmin = useAuthStore((s) => !!s.user?.isAdmin);
   const live = isAdmin && isLiveSession();
-  const [tab, setTab] = useState<'overview' | 'sos' | 'drivers' | 'bookings'>('overview');
+  const [tab, setTab] = useState<'overview' | 'sos' | 'drivers' | 'bookings' | 'prices'>('overview');
+  // Hire day rates, edited as text while typing.
+  const [prices, setPrices] = useState<Record<string, { insideAccra: string; outsideAccra: string }>>(() =>
+    Object.fromEntries(VEHICLE_TYPES.map((v) => [v.id, { insideAccra: String(v.pricePerDay), outsideAccra: String(v.pricePerDay) }])));
+  const [savedPrices, setSavedPrices] = useState<string>('');
+  const [savingPrices, setSavingPrices] = useState(false);
   const [sos, setSos] = useState<any[]>(live ? [] : DEMO_SOS);
   const [stats, setStats] = useState<any>(live ? null : DEMO_STATS);
   const [drivers, setDrivers] = useState<any[]>(live ? [] : DEMO_DRIVERS);
@@ -72,6 +78,11 @@ export default function AdminDashboardScreen({ navigation }: any) {
     try {
       const [s, d, h, a] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending'), adminSosAlerts('open')]);
       setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []); setSos(a.data.alerts ?? []);
+      adminHireRates().then((r) => {
+        const next = Object.fromEntries(Object.entries(r.data?.rates ?? {}).map(([k, v]: any) => [k, { insideAccra: String(v.insideAccra), outsideAccra: String(v.outsideAccra) }]));
+        setPrices((p) => ({ ...p, ...next }));
+        setSavedPrices(JSON.stringify({ ...next }));
+      }).catch(() => {});
     } catch (err: any) {
       if (err?.response?.data?.code === 'ADMIN_2FA_REQUIRED') { clearAdminToken(); setUnlocked(false); return; }
       Alert.alert("Couldn't load admin data", err?.response?.data?.error ?? 'Check your connection.');
@@ -113,6 +124,28 @@ export default function AdminDashboardScreen({ navigation }: any) {
     act(`s-${a.id}`, () => adminResolveSos(a.id), () => setSos((p) => p.filter((x) => x.id !== a.id)), 'Alert resolved');
   const openUrl = (url: string) => Linking.openURL(url).catch(() => Alert.alert('Open', url));
 
+  const savePrices = async () => {
+    const rates: Record<string, { insideAccra: number; outsideAccra: number }> = {};
+    for (const v of VEHICLE_TYPES) {
+      const inside = Number(prices[v.id]?.insideAccra);
+      const outside = Number(prices[v.id]?.outsideAccra);
+      if (!Number.isFinite(inside) || inside < 1 || !Number.isFinite(outside) || outside < 1) {
+        Alert.alert('Check the prices', `Enter a day rate for ${v.name} inside and outside Accra.`);
+        return;
+      }
+      rates[v.id] = { insideAccra: inside, outsideAccra: outside };
+    }
+    if (!live) { Alert.alert('Prices saved', 'Demo only: nothing was saved.'); return; }
+    setSavingPrices(true);
+    try {
+      await adminSaveHireRates(rates);
+      setSavedPrices(JSON.stringify(prices));
+      Alert.alert('Prices updated', 'New hire bookings use these day rates from now on. Existing bookings keep their price.');
+    } catch (err: any) {
+      Alert.alert("Couldn't save prices", err?.response?.data?.error ?? 'Please try again.');
+    } finally { setSavingPrices(false); }
+  };
+
   const STAT_TILES: { label: string; value: string; icon: IconName; tone: Tone }[] = stats ? [
     { label: 'Open SOS alerts', value: String(sos.length), icon: 'siren', tone: sos.length ? 'danger' : 'success' },
     { label: 'Rides today', value: String(stats.ridesToday), icon: 'car', tone: 'gold' },
@@ -143,6 +176,7 @@ export default function AdminDashboardScreen({ navigation }: any) {
             { value: 'sos', label: `SOS${sos.length ? ` (${sos.length})` : ''}` },
             { value: 'drivers', label: `Applications${drivers.length ? ` (${drivers.length})` : ''}` },
             { value: 'bookings', label: `Hires${hires.length ? ` (${hires.length})` : ''}` },
+            { value: 'prices', label: 'Prices' },
           ]}
           value={tab}
           onChange={setTab}
@@ -260,6 +294,41 @@ export default function AdminDashboardScreen({ navigation }: any) {
             })}
           </View>
         )
+      )}
+
+      {tab === 'prices' && (
+        <View style={{ gap: space.sm, marginTop: space.lg, maxWidth: 640 }}>
+          <Txt variant="small">
+            Hire is charged per day. Trips that stay inside Greater Accra use the first rate; any trip that starts or ends outside it uses the second. Changes apply to new bookings straight away.
+          </Txt>
+          {VEHICLE_TYPES.map((v) => (
+            <Card key={v.id} style={{ gap: space.sm }}>
+              <Row gap={space.sm}>
+                <VehicleArt type={v.id} width={64} />
+                <Txt variant="bodyStrong" style={{ flex: 1 }}>{v.name}</Txt>
+              </Row>
+              <Row gap={space.sm} align="flex-start">
+                {(['insideAccra', 'outsideAccra'] as const).map((k) => (
+                  <View key={k} style={{ flex: 1 }}>
+                    <TextField
+                      label={k === 'insideAccra' ? 'Inside Accra / day' : 'Outside Accra / day'}
+                      value={prices[v.id]?.[k] ?? ''}
+                      onChangeText={(t) => setPrices((p) => ({ ...p, [v.id]: { ...p[v.id], [k]: t.replace(/[^0-9.]/g, '') } }))}
+                      keyboardType="decimal-pad"
+                      prefix={<Txt variant="smallStrong" color={colors.muted}>GH₵</Txt>}
+                    />
+                  </View>
+                ))}
+              </Row>
+            </Card>
+          ))}
+          <Row gap={6} align="flex-start">
+            <Icon name="fuel" size={14} color={colors.goldText} />
+            <Txt variant="caption" style={{ flex: 1 }}>Customers see: "{FUEL_POLICY}"</Txt>
+          </Row>
+          <Button title="Save prices" onPress={savePrices} loading={savingPrices}
+            disabled={live && savedPrices === JSON.stringify(prices)} />
+        </View>
       )}
 
       {tab === 'bookings' && (

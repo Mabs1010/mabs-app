@@ -1,17 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { VEHICLE_TYPES, GHANA_CITIES, VehicleType } from '../../utils/constants';
 import { useRideStore } from '../../store/rideStore';
 import { parseDMY, isValidTime } from '../../utils/date';
+import { getHireRates } from '../../services/api';
+import { isLiveSession } from '../../services/socket';
+import { FUEL_POLICY, hireZone, HireRates, HireZone } from '../../utils/zones';
 import {
   Alert, AppBar, Button, Card, colors, Icon, IconButton, IconTile, KeyValue, radius, RadioRow, Row, Screen,
   SectionHeader, Segmented, shadow, space, TextField, Txt, useResponsive,
  VehicleArt,
 } from '../../ui';
 
-function calcPrice(vehicle: VehicleType, km: number, days: number, mode: 'short' | 'long'): number {
-  if (mode === 'long') return vehicle.pricePerDay * days;
-  return vehicle.baseFare + vehicle.pricePerKm * km;
+/** Built-in day rates until the admin-set ones load (same value for both zones). */
+const DEFAULT_RATES: HireRates = Object.fromEntries(
+  VEHICLE_TYPES.map((v) => [v.id, { insideAccra: v.pricePerDay, outsideAccra: v.pricePerDay }]),
+);
+
+/** Hire is priced by the day: the zone's day rate × days (a same-day trip is one day). */
+function calcPrice(rates: HireRates, vehicle: VehicleType, zone: HireZone, days: number, mode: 'short' | 'long'): number {
+  const r = rates[vehicle.id] ?? DEFAULT_RATES[vehicle.id];
+  return (zone === 'inside' ? r.insideAccra : r.outsideAccra) * (mode === 'long' ? days : 1);
 }
 
 // Rough distance between Ghana cities in km (simplified)
@@ -46,6 +55,12 @@ export default function HireScreen({ navigation, route }: any) {
   const [notes, setNotes] = useState('');
   const [cityModal, setCityModal] = useState<'from' | 'to' | null>(null);
   const [citySearch, setCitySearch] = useState('');
+  // Admins can change the day rates any time; always price with the latest.
+  const [rates, setRates] = useState<HireRates>(DEFAULT_RATES);
+  useEffect(() => {
+    if (!isLiveSession()) return;
+    getHireRates().then((r) => r.data?.rates && setRates({ ...DEFAULT_RATES, ...r.data.rates })).catch(() => {});
+  }, []);
 
   const dateOptions = useMemo(() => {
     const fmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -58,7 +73,13 @@ export default function HireScreen({ navigation, route }: any) {
   }, []);
 
   const estimatedKm = estimateKm(fromCity.split(',')[0], toCity.split(',')[0]);
-  const estimatedPrice = calcPrice(selectedVehicle, estimatedKm, days, tripMode);
+  const cityAt = (label: string) => {
+    const c = GHANA_CITIES.find((x) => x.name === label.split(',')[0]?.trim());
+    return c ? { lat: c.lat, lng: c.lng } : undefined;
+  };
+  const zone = hireZone(cityAt(fromCity), toCity ? cityAt(toCity) : cityAt(fromCity));
+  const estimatedPrice = calcPrice(rates, selectedVehicle, zone, days, tripMode);
+  const dayRate = calcPrice(rates, selectedVehicle, zone, 1, 'short');
 
   const filteredCities = GHANA_CITIES.filter((c) =>
     c.name.toLowerCase().includes(citySearch.toLowerCase()) ||
@@ -78,7 +99,6 @@ export default function HireScreen({ navigation, route }: any) {
 
   const handleConfirm = () => {
     if (!toCity) { Alert.alert('Missing destination', 'Please select where you are going.'); return; }
-    if (toCity === fromCity) { Alert.alert('Same city', 'Pickup and destination cannot be the same city.'); return; }
     if (!startDate) { Alert.alert('Pick a date', 'Choose your travel date.'); return; }
     // Free-text dates were sent as-is and rejected by the DATE column.
     const travelDate = parseDMY(startDate);
@@ -95,7 +115,7 @@ export default function HireScreen({ navigation, route }: any) {
     const fromCityName = fromCity.split(',')[0]?.trim() ?? 'Accra';
     const toCityName = toCity.split(',')[0]?.trim() ?? '';
     const km = estimateKm(fromCityName, toCityName);
-    const price = calcPrice(selectedVehicle, km, days, tripMode);
+    const price = estimatedPrice;
     const fromCityData = GHANA_CITIES.find((c) => c.name === fromCityName);
     const toCityData = GHANA_CITIES.find((c) => c.name === toCityName);
 
@@ -144,16 +164,19 @@ export default function HireScreen({ navigation, route }: any) {
       <View style={{ height: 1, backgroundColor: colors.espressoLine, marginVertical: space.md }} />
       {[
         ['Vehicle', selectedVehicle.name],
-        ['Route', `${fromCity.split(',')[0]} to ${toCity.split(',')[0]}`],
-        ['Distance', `~${estimatedKm} km`],
-        ...(tripMode === 'long' ? [['Duration', `${days} ${days === 1 ? 'day' : 'days'}`]] : []),
+        ['Route', toCity === fromCity ? `Around ${fromCity.split(',')[0]}` : `${fromCity.split(',')[0]} to ${toCity.split(',')[0]}`],
+        ['Day rate', `GH₵${dayRate.toFixed(0)} · ${zone === 'inside' ? 'inside Greater Accra' : 'outside Greater Accra'}`],
+        ['Duration', `${tripMode === 'long' ? days : 1} ${tripMode === 'long' && days !== 1 ? 'days' : 'day'}`],
       ].map(([k, v]) => (
         <Row key={k} justify="space-between" style={{ paddingVertical: 4 }}>
           <Txt variant="small" color={colors.onDarkSoft}>{k}</Txt>
           <Txt variant="smallStrong" color={colors.onDark}>{v}</Txt>
         </Row>
       ))}
-      <Txt variant="caption" color={colors.onDarkMuted} style={{ marginTop: space.sm }}>Fuel included. Final price confirmed by the driver.</Txt>
+      <Row gap={6} align="flex-start" style={{ marginTop: space.sm }}>
+        <Icon name="fuel" size={14} color={colors.gold} />
+        <Txt variant="caption" color={colors.onDarkSoft} style={{ flex: 1 }}>{FUEL_POLICY}</Txt>
+      </Row>
     </Card>
   ) : null;
 
@@ -216,7 +239,7 @@ export default function HireScreen({ navigation, route }: any) {
                 key={v.id}
                 leading={<View style={{ width: 64, alignItems: 'center' }}><VehicleArt type={v.id} width={60} paint={selectedVehicle.id === v.id ? colors.gold : '#D9CBB4'} /></View>}
                 title={v.name}
-                subtitle={`${v.seats} seats · GH₵${tripMode === 'long' ? `${v.pricePerDay}/day` : `${v.baseFare} + ${v.pricePerKm}/km`}`}
+                subtitle={`${v.seats} seats · GH₵${(rates[v.id] ?? DEFAULT_RATES[v.id]).insideAccra}/day in Accra · GH₵${(rates[v.id] ?? DEFAULT_RATES[v.id]).outsideAccra} outside`}
                 selected={selectedVehicle.id === v.id}
                 onPress={() => { setSelectedVehicle(v); setVehicleType(v.id); setPassengers((p) => Math.min(p, v.seats)); }}
               />
