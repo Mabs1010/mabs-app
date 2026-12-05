@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { cancelHireBooking, cancelRide, getHireBookings, getRideHistory, getScheduledRides } from '../../services/api';
+import { cancelFee, hoursUntil } from '../../utils/hirePolicy';
 import { resumeRide } from '../../services/rides';
 import { useAuthStore } from '../../store/authStore';
 import { isLiveSession } from '../../services/socket';
@@ -80,6 +81,7 @@ function RideCard({ item, onRebook, onTrack }: { item: HistoryRide; onRebook: ()
 interface HireItem {
   id: string; from: string; to: string; vehicleType: string; startDate: string; startTime: string;
   days: number; tripMode: string; price: number; status: string;
+  dayRate: number; cancellationFee: number; lateDays: number; lateFee: number;
 }
 
 const fromApiHire = (b: any): HireItem => ({
@@ -93,11 +95,15 @@ const fromApiHire = (b: any): HireItem => ({
   tripMode: b.trip_mode ?? 'short',
   price: Number(b.final_price ?? b.estimated_price ?? 0),
   status: b.status ?? 'pending',
+  dayRate: Number(b.day_rate) || Math.round(Number(b.estimated_price ?? 0) / (b.trip_mode === 'long' ? Math.max(1, Number(b.days ?? 1)) : 1)),
+  cancellationFee: Number(b.cancellation_fee ?? 0),
+  lateDays: Number(b.late_days ?? 0),
+  lateFee: Number(b.late_fee ?? 0),
 });
 
 const DEMO_HIRES: HireItem[] = [
-  { id: 'hb1', from: 'Accra', to: 'Kumasi', vehicleType: 'suv', startDate: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10), startTime: '07:00', days: 2, tripMode: 'long', price: 1100, status: 'confirmed' },
-  { id: 'hb2', from: 'Accra', to: 'Cape Coast', vehicleType: 'minivan', startDate: new Date(Date.now() - 12 * 86400e3).toISOString().slice(0, 10), startTime: '06:30', days: 1, tripMode: 'short', price: 650, status: 'completed' },
+  { id: 'hb1', from: 'Accra', to: 'Kumasi', vehicleType: 'suv', startDate: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10), startTime: '07:00', days: 2, tripMode: 'long', price: 1100, status: 'confirmed', dayRate: 550, cancellationFee: 0, lateDays: 0, lateFee: 0 },
+  { id: 'hb2', from: 'Accra', to: 'Cape Coast', vehicleType: 'minivan', startDate: new Date(Date.now() - 12 * 86400e3).toISOString().slice(0, 10), startTime: '06:30', days: 1, tripMode: 'short', price: 650, status: 'completed', dayRate: 650, cancellationFee: 0, lateDays: 0, lateFee: 0 },
 ];
 
 const HIRE_STATUS: Record<string, { label: string; tone: 'success' | 'danger' | 'info' | 'warning' | 'neutral' }> = {
@@ -112,7 +118,8 @@ function HireCard({ item, onCancel }: { item: HireItem; onCancel: () => void }) 
   const st = HIRE_STATUS[item.status] ?? { label: item.status, tone: 'neutral' as const };
   const vt = VEHICLE_TYPES.find((v) => v.id === item.vehicleType);
   const date = item.startDate ? new Date(item.startDate).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : '';
-  const cancellable = item.status === 'pending' || item.status === 'confirmed';
+  // Once the pickup time has passed the hire has started: changes go through support.
+  const cancellable = (item.status === 'pending' || item.status === 'confirmed') && (hoursUntil(item.startDate, item.startTime) ?? 1) > 0;
   return (
     <Card>
       <Row justify="space-between" align="flex-start">
@@ -127,8 +134,18 @@ function HireCard({ item, onCancel }: { item: HireItem; onCancel: () => void }) 
       <Txt variant="small" style={{ marginTop: 2 }}>
         {vt?.name ?? item.vehicleType} · {item.tripMode === 'long' ? `${item.days} ${item.days === 1 ? 'day' : 'days'}` : 'Same-day'}
       </Txt>
+      {item.lateFee > 0 ? (
+        <Txt variant="small" color={colors.warning} style={{ marginTop: 2 }}>
+          Returned {item.lateDays} {item.lateDays === 1 ? 'day' : 'days'} late · GH₵{Math.round(item.lateFee)} added
+        </Txt>
+      ) : null}
+      {item.status === 'cancelled' && item.cancellationFee > 0 ? (
+        <Txt variant="small" color={colors.warning} style={{ marginTop: 2 }}>
+          Late cancellation fee GH₵{Math.round(item.cancellationFee)}
+        </Txt>
+      ) : null}
       <Row justify="space-between" style={styles.footer}>
-        <Txt variant="h3">GH₵{Math.round(item.price).toLocaleString()}</Txt>
+        <Txt variant="h3">GH₵{Math.round(item.status === 'cancelled' ? item.cancellationFee : item.price).toLocaleString()}</Txt>
         {cancellable ? <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={onCancel} /> : null}
       </Row>
     </Card>
@@ -145,21 +162,32 @@ export default function RideHistoryScreen({ navigation }: any) {
       .catch(() => { /* keep current */ });
   useEffect(() => { if (tab === 'hire' && isLiveSession()) loadHires(); }, [tab]);
 
-  const cancelHire = (h: HireItem) => {
-    Alert.alert('Cancel this hire?', `${h.from} to ${h.to}`, [
-      { text: 'Keep booking', style: 'cancel' },
-      {
-        text: 'Cancel hire', style: 'destructive', onPress: async () => {
-          if (isLiveSession()) {
-            try { await cancelHireBooking(h.id); } catch (err: any) {
-              Alert.alert("Couldn't cancel", err?.response?.data?.error ?? 'Please try again.'); return;
-            }
-          }
-          setHires((p) => p.map((x) => (x.id === h.id ? { ...x, status: 'cancelled' } : x)));
-        },
-      },
-    ]);
+  // Free until 24 h before pickup; after that the fee is shown before the
+  // customer confirms, and the server only charges it if they accept.
+  const doCancel = async (h: HireItem, acceptFee: boolean) => {
+    if (isLiveSession()) {
+      try { await cancelHireBooking(h.id, acceptFee); } catch (err: any) {
+        const data = err?.response?.data;
+        if (data?.code === 'CANCEL_FEE') { confirmCancel(h, Number(data.fee)); return; }
+        Alert.alert("Couldn't cancel", data?.error ?? 'Please try again.'); return;
+      }
+    }
+    const fee = acceptFee ? cancelFee(h.dayRate, h.startDate, h.startTime) : 0;
+    setHires((p) => p.map((x) => (x.id === h.id ? { ...x, status: 'cancelled', cancellationFee: fee } : x)));
   };
+  const confirmCancel = (h: HireItem, fee: number) => {
+    Alert.alert(
+      'Cancel this hire?',
+      fee > 0
+        ? `${h.from} to ${h.to}\n\nPickup is less than 24 hours away, so cancelling now costs GH₵${fee} (one day's rate).`
+        : `${h.from} to ${h.to}\n\nCancelling now is free.`,
+      [
+        { text: 'Keep booking', style: 'cancel' },
+        { text: fee > 0 ? `Cancel · GH₵${fee}` : 'Cancel hire', style: 'destructive', onPress: () => doCancel(h, fee > 0) },
+      ],
+    );
+  };
+  const cancelHire = (h: HireItem) => confirmCancel(h, cancelFee(h.dayRate, h.startDate, h.startTime));
 
   const { isTablet } = useResponsive();
   const [rides, setRides] = useState<HistoryRide[]>(DEMO_FALLBACKS && !isLiveSession() ? MOCK_RIDE_HISTORY : []);

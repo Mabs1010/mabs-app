@@ -6,7 +6,7 @@ import { isLiveSession, joinAdmins, useSocketEvent } from '../../services/socket
 import AdminGate from '../../components/AdminGate';
 import {
   clearAdminToken, getAdminToken, adminHireRates, adminSaveHireRates,
-  adminApproveDriver, adminDrivers, adminHireBookings, adminRejectDriver, adminResolveSos, adminSetHireStatus, adminSosAlerts, adminStats,
+  adminApproveDriver, adminDrivers, adminHireBookings, adminReturnHire, adminRejectDriver, adminResolveSos, adminSetHireStatus, adminSosAlerts, adminStats,
 } from '../../services/api';
 import { VEHICLE_TYPES } from '../../utils/constants';
 import {
@@ -28,6 +28,10 @@ const DEMO_DRIVERS = [
 const DEMO_HIRES = [
   { id: 'b1', users: { name: 'Ama Owusu', phone: '+233241234567' }, pickup_address: 'Accra', destination_address: 'Kumasi',
     start_date: new Date(Date.now() + 2 * 86400e3).toISOString().slice(0, 10), start_time: '07:00', days: 2, vehicle_type: 'suv', estimated_price: 1100 },
+];
+const DEMO_ON_HIRE = [
+  { id: 'b2', status: 'confirmed', users: { name: 'Kwame Asante', phone: '+233201112233' }, pickup_address: 'Accra', destination_address: 'Cape Coast',
+    start_date: new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10), start_time: '06:30', days: 1, trip_mode: 'long', vehicle_type: 'minivan', day_rate: 650, estimated_price: 650, final_price: 650 },
 ];
 
 const DEMO_SOS = [
@@ -61,6 +65,9 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const [stats, setStats] = useState<any>(live ? null : DEMO_STATS);
   const [drivers, setDrivers] = useState<any[]>(live ? [] : DEMO_DRIVERS);
   const [hires, setHires] = useState<any[]>(live ? [] : DEMO_HIRES);
+  // Confirmed hires (on the road or coming up): closed with "Car returned".
+  const [onHire, setOnHire] = useState<any[]>(live ? [] : DEMO_ON_HIRE);
+  const [hireView, setHireView] = useState<'pending' | 'confirmed'>('pending');
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<any | null>(null);
@@ -76,8 +83,8 @@ export default function AdminDashboardScreen({ navigation }: any) {
   const load = useCallback(async () => {
     if (!live || !unlocked) return;
     try {
-      const [s, d, h, a] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending'), adminSosAlerts('open')]);
-      setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []); setSos(a.data.alerts ?? []);
+      const [s, d, h, a, c] = await Promise.all([adminStats(), adminDrivers('pending'), adminHireBookings('pending'), adminSosAlerts('open'), adminHireBookings('confirmed')]);
+      setStats(s.data); setDrivers(d.data.drivers ?? []); setHires(h.data.bookings ?? []); setSos(a.data.alerts ?? []); setOnHire(c.data.bookings ?? []);
       adminHireRates().then((r) => {
         const next = Object.fromEntries(Object.entries(r.data?.rates ?? {}).map(([k, v]: any) => [k, { insideAccra: String(v.insideAccra), outsideAccra: String(v.outsideAccra) }]));
         setPrices((p) => ({ ...p, ...next }));
@@ -119,6 +126,30 @@ export default function AdminDashboardScreen({ navigation }: any) {
   };
   const setHire = (b: any, status: 'confirmed' | 'cancelled') =>
     act(`h-${b.id}`, () => adminSetHireStatus(b.id, status), () => setHires((p) => p.filter((x) => x.id !== b.id)), status === 'confirmed' ? 'Booking confirmed' : 'Booking cancelled');
+
+  // Closing a hire: on time costs nothing extra; after the end time plus the
+  // grace period, the server adds one day's rate per extra day.
+  const returnHire = (b: any) => {
+    Alert.alert('Car returned?', `Mark the hire for ${b.users?.name ?? 'this customer'} as returned now. If it is more than 1 hour past the end time, extra days are added at the day rate.`, [
+      { text: 'Not yet', style: 'cancel' },
+      {
+        text: 'Car returned', onPress: async () => {
+          if (!live) { setOnHire((p) => p.filter((x) => x.id !== b.id)); Alert.alert('Hire closed', 'Demo only: nothing was saved.'); return; }
+          setBusy(`ret-${b.id}`);
+          try {
+            const r = await adminReturnHire(b.id);
+            setOnHire((p) => p.filter((x) => x.id !== b.id));
+            Alert.alert('Hire closed', r.data.lateDays
+              ? `Returned ${r.data.lateDays} ${r.data.lateDays === 1 ? 'day' : 'days'} late: GH₵${Number(r.data.lateFee).toLocaleString()} added. Total GH₵${Number(r.data.finalPrice).toLocaleString()}. The customer has been told.`
+              : `Returned on time. Total GH₵${Number(r.data.finalPrice).toLocaleString()}.`);
+            load();
+          } catch (err: any) {
+            Alert.alert('Action failed', err?.response?.data?.error ?? 'Please try again.');
+          } finally { setBusy(null); }
+        },
+      },
+    ]);
+  };
 
   const resolveSos = (a: any) =>
     act(`s-${a.id}`, () => adminResolveSos(a.id), () => setSos((p) => p.filter((x) => x.id !== a.id)), 'Alert resolved');
@@ -332,32 +363,64 @@ export default function AdminDashboardScreen({ navigation }: any) {
       )}
 
       {tab === 'bookings' && (
-        hires.length === 0 ? (
-          <EmptyState icon="clipboard" title="No hire bookings waiting" message="New vehicle hire requests will appear here." />
-        ) : (
-          <View style={{ gap: space.sm, marginTop: space.lg }}>
-            {hires.map((b) => (
-              <Card key={b.id}>
-                <Row justify="space-between">
-                  <Txt variant="bodyStrong">{b.users?.name ?? 'Rider'}</Txt>
-                  <Txt variant="h3">GH₵{Math.round(Number(b.estimated_price ?? 0)).toLocaleString()}</Txt>
-                </Row>
-                <Row gap={space.xs} style={{ marginTop: 4 }}>
-                  <Txt variant="small">{(b.pickup_address ?? '').split(',')[0]}</Txt>
-                  <Icon name="forward" size={14} color={colors.muted} />
-                  <Txt variant="small">{(b.destination_address ?? '').split(',')[0]}</Txt>
-                </Row>
-                <Txt variant="caption" style={{ marginTop: 2 }}>
-                  {b.start_date} · {(b.start_time ?? '').slice(0, 5)} · {b.days} {b.days === 1 ? 'day' : 'days'} · {VEHICLE_TYPES.find((v) => v.id === b.vehicle_type)?.name ?? b.vehicle_type} · {b.users?.phone}
-                </Txt>
-                <Row gap={space.xs} style={{ marginTop: space.md }}>
-                  <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => setHire(b, 'cancelled')} />
-                  <Button title="Confirm" variant="dark" size="sm" full={false} loading={busy === `h-${b.id}`} onPress={() => setHire(b, 'confirmed')} />
-                </Row>
-              </Card>
-            ))}
-          </View>
-        )
+        <View style={{ marginTop: space.lg }}>
+          <Segmented
+            options={[
+              { value: 'pending', label: `To confirm${hires.length ? ` (${hires.length})` : ''}` },
+              { value: 'confirmed', label: `Confirmed${onHire.length ? ` (${onHire.length})` : ''}` },
+            ]}
+            value={hireView}
+            onChange={setHireView}
+          />
+          {(hireView === 'pending' ? hires : onHire).length === 0 ? (
+            hireView === 'pending'
+              ? <EmptyState icon="clipboard" title="No hire bookings waiting" message="New vehicle hire requests will appear here." />
+              : <EmptyState icon="route" title="No confirmed hires" message="Confirmed hires show here until the car is returned." />
+          ) : (
+            <View style={{ gap: space.sm, marginTop: space.md }}>
+              {(hireView === 'pending' ? hires : onHire).map((b) => {
+                const billed = b.trip_mode === 'long' ? Math.max(1, Number(b.days ?? 1)) : 1;
+                const end = new Date(Date.parse(`${String(b.start_date).slice(0, 10)}T${String(b.start_time ?? '08:00').slice(0, 5)}:00Z`) + billed * 86400e3);
+                const overdue = hireView === 'confirmed' && Date.now() > end.getTime() + 60 * 60e3;
+                return (
+                  <Card key={b.id}>
+                    <Row justify="space-between">
+                      <Txt variant="bodyStrong">{b.users?.name ?? 'Rider'}</Txt>
+                      <Txt variant="h3">GH₵{Math.round(Number(b.final_price ?? b.estimated_price ?? 0)).toLocaleString()}</Txt>
+                    </Row>
+                    <Row gap={space.xs} style={{ marginTop: 4 }}>
+                      <Txt variant="small">{(b.pickup_address ?? '').split(',')[0]}</Txt>
+                      <Icon name="forward" size={14} color={colors.muted} />
+                      <Txt variant="small">{(b.destination_address ?? '').split(',')[0]}</Txt>
+                    </Row>
+                    <Txt variant="caption" style={{ marginTop: 2 }}>
+                      {b.start_date} · {(b.start_time ?? '').slice(0, 5)} · {b.days} {b.days === 1 ? 'day' : 'days'} · {VEHICLE_TYPES.find((v) => v.id === b.vehicle_type)?.name ?? b.vehicle_type} · {b.users?.phone}
+                    </Txt>
+                    {hireView === 'confirmed' && !Number.isNaN(end.getTime()) ? (
+                      <Row gap={6} style={{ marginTop: space.xs }}>
+                        <Badge label={overdue ? 'Overdue' : 'Due back'} tone={overdue ? 'danger' : 'info'} icon="clock" />
+                        <Txt variant="caption">{end.toISOString().slice(0, 10)} · {end.toISOString().slice(11, 16)}</Txt>
+                      </Row>
+                    ) : null}
+                    <Row gap={space.xs} style={{ marginTop: space.md }}>
+                      {hireView === 'pending' ? (
+                        <>
+                          <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => setHire(b, 'cancelled')} />
+                          <Button title="Confirm" variant="dark" size="sm" full={false} loading={busy === `h-${b.id}`} onPress={() => setHire(b, 'confirmed')} />
+                        </>
+                      ) : (
+                        <>
+                          <Button title="Cancel" variant="secondary" size="sm" full={false} onPress={() => setHire(b, 'cancelled')} />
+                          <Button title="Car returned" variant="dark" size="sm" full={false} icon="check" loading={busy === `ret-${b.id}`} onPress={() => returnHire(b)} />
+                        </>
+                      )}
+                    </Row>
+                  </Card>
+                );
+              })}
+            </View>
+          )}
+        </View>
       )}
 
       {/* Reject reason */}

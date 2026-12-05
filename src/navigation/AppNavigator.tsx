@@ -46,6 +46,7 @@ import ChatScreen from '../screens/chat/ChatScreen';
 import SOSScreen from '../screens/safety/SOSScreen';
 import ReferralScreen from '../screens/referral/ReferralScreen';
 import SettingsScreen from '../screens/settings/SettingsScreen';
+import LegalScreen from '../screens/settings/LegalScreen';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -117,7 +118,7 @@ const navTheme = {
 const TITLES: Record<string, string> = {
   RideHistory: 'Trips', BookRide: 'Book a ride', MultiStop: 'Multi-stop', AvailableCars: 'Available cars',
   DriverHome: 'Driver', DriverEarnings: 'Earnings', DriverTrip: 'Trip', ScheduleRide: 'Schedule',
-  Hire: 'Hire a vehicle', HireConfirm: 'Confirm hire', HireSuccess: 'Booking confirmed',
+  Hire: 'Hire a vehicle', Legal: 'Terms and privacy', HireConfirm: 'Confirm hire', HireSuccess: 'Booking confirmed',
   RideTracking: 'Your ride', SOS: 'Safety', AdminDashboard: 'Admin', DriverRegister: 'Drive with MABS',
   OTP: 'Verify', Profile: 'Account', MainTabs: 'Home', DriverTabs: 'Drive',
 };
@@ -159,6 +160,7 @@ function DriverStack() {
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="SOS" component={SOSScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="Legal" component={LegalScreen} />
     </Stack.Navigator>
   );
 }
@@ -183,6 +185,7 @@ function MainStack() {
       <Stack.Screen name="SOS" component={SOSScreen} />
       <Stack.Screen name="Referral" component={ReferralScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="Legal" component={LegalScreen} />
     </Stack.Navigator>
   );
 }

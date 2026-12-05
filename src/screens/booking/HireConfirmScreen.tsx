@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { VEHICLE_TYPES } from '../../utils/constants';
 import {
   Alert, AppBar, Badge, Button, Card, colors, EmptyState, Icon, IconTile, KeyValue, RadioRow, Row, Screen,
   SectionHeader, space, TextField, Txt,
 } from '../../ui';
 import { useRideStore } from '../../store/rideStore';
-import { createHireBooking, validatePromo } from '../../services/api';
+import { createHireBooking, getHireRates, validatePromo } from '../../services/api';
+import { isLiveSession } from '../../services/socket';
 import { dmyToIso } from '../../utils/date';
-import { FUEL_POLICY, hireZone } from '../../utils/zones';
+import { hireZone } from '../../utils/zones';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { DEFAULT_HIRE_POLICY, HirePolicy, hireRules, hoursUntil } from '../../utils/hirePolicy';
 
 // Offline/demo promo list — only used when the backend can't be reached in dev.
 const DEMO_PROMOS: Record<string, number> = { MABS10: 10, GHANA5: 5, NEWUSER: 15, INTERCITY20: 20 };
@@ -21,6 +23,13 @@ export default function HireConfirmScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
   const [payMethod, setPayMethod] = useState<'wallet' | 'momo' | 'cash'>('momo');
   const [promoError, setPromoError] = useState('');
+  // The customer must tick "I agree" before booking; the server checks it too.
+  const [agreed, setAgreed] = useState(false);
+  const [policy, setPolicy] = useState<HirePolicy>(DEFAULT_HIRE_POLICY);
+  useEffect(() => {
+    if (!isLiveSession()) return;
+    getHireRates().then((r) => r.data?.policy && setPolicy({ ...DEFAULT_HIRE_POLICY, ...r.data.policy })).catch(() => {});
+  }, []);
 
   if (!hireBooking) {
     return (
@@ -38,6 +47,12 @@ export default function HireConfirmScreen({ navigation }: any) {
     { lat: hireBooking.pickup.latitude, lng: hireBooking.pickup.longitude },
     { lat: hireBooking.destination.latitude, lng: hireBooking.destination.longitude },
   );
+
+  const rules = hireRules(policy);
+  const dayRate = Math.round(hireBooking.estimatedPrice / billedDays);
+  const isoStart = dmyToIso(hireBooking.startDate);
+  const hoursToPickup = isoStart ? hoursUntil(isoStart, hireBooking.startTime) : null;
+  const lateBooking = hoursToPickup !== null && hoursToPickup < policy.freeCancelHours;
 
   const applyDiscount = (discount: number) => {
     setHireBooking({ ...hireBooking, promoDiscount: discount });
@@ -66,6 +81,10 @@ export default function HireConfirmScreen({ navigation }: any) {
       Alert.alert('Invalid date', 'Please go back and enter the date as DD/MM/YYYY.');
       return;
     }
+    if (!agreed) {
+      Alert.alert('Hire terms', 'Please read the hire terms and tick "I agree" to book.');
+      return;
+    }
     setLoading(true);
     try {
       await createHireBooking({
@@ -86,6 +105,7 @@ export default function HireConfirmScreen({ navigation }: any) {
         estimatedPrice: hireBooking.estimatedPrice,
         promoCode: promoApplied ? promoCode.trim().toUpperCase() : undefined,
         paymentMethod: payMethod,
+        termsAccepted: true,
       });
       navigation.reset({ index: 0, routes: [{ name: 'HireSuccess' }] });
     } catch (err: any) {
@@ -106,7 +126,7 @@ export default function HireConfirmScreen({ navigation }: any) {
   return (
     <Screen
       header={<AppBar title="Review your hire" subtitle="Check the details before you book" onBack={() => navigation.goBack()} />}
-      footer={<Button title={`Confirm and book · GH₵${finalPrice.toFixed(0)}`} onPress={handleBook} loading={loading} />}>
+      footer={<Button title={`Confirm and book · GH₵${finalPrice.toFixed(0)}`} onPress={handleBook} loading={loading} disabled={!agreed} />}>
       <Card variant="dark">
         <Row gap={space.sm}>
           <IconTile icon={vehicle.icon} tone="dark" size={52} />
@@ -159,13 +179,47 @@ export default function HireConfirmScreen({ navigation }: any) {
         <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.xs }} />
         <KeyValue label="Total" value={`GH₵${finalPrice.toFixed(0)}`} strong />
       </Card>
-      <Card variant="flat" style={{ marginTop: space.sm, flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
-        <Icon name="fuel" size={18} color={colors.goldText} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Txt variant="smallStrong">Fuel policy</Txt>
-          <Txt variant="small">{FUEL_POLICY} Fuel is not included in the price.</Txt>
-        </View>
+      <SectionHeader title="Hire terms" />
+      <Card style={{ gap: space.md }}>
+        {([
+          ['user', 'Driver included', rules.driver],
+          ['wallet', 'Deposit', rules.deposit],
+          ['fuel', 'Fuel: full to full', 'The car comes with a full tank. Fill it back up at the end of your trip. Fuel is not included in the price.'],
+          ['clock', 'Late return', rules.late],
+          ['calendar', 'Cancelling', rules.cancel],
+        ] as const).map(([icon, title, text]) => (
+          <Row key={title} gap={space.sm} align="flex-start">
+            <Icon name={icon} size={18} color={colors.goldText} style={{ marginTop: 2 }} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Txt variant="smallStrong">{title}</Txt>
+              <Txt variant="small">{text}</Txt>
+            </View>
+          </Row>
+        ))}
+        {lateBooking ? (
+          <View style={styles.warn}>
+            <Icon name="info" size={16} color={colors.warning} />
+            <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>
+              Pickup is less than {policy.freeCancelHours} hours away, so cancelling this booking would cost GH₵{dayRate}.
+            </Txt>
+          </View>
+        ) : null}
       </Card>
+      <Pressable
+        onPress={() => setAgreed((v) => !v)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: agreed }}
+        style={styles.agreeRow}>
+        <View style={[styles.box, agreed && styles.boxOn]}>
+          {agreed ? <Icon name="check" size={14} color={colors.espresso} strokeWidth={3} /> : null}
+        </View>
+        <Txt variant="small" color={colors.ink} style={{ flex: 1 }}>
+          I agree to the hire terms above and the MABS terms of service.
+        </Txt>
+      </Pressable>
+      <Pressable onPress={() => navigation.navigate('Legal', { doc: 'terms' })} accessibilityRole="link" style={{ paddingVertical: 4, paddingLeft: 32 }}>
+        <Txt variant="smallStrong" color={colors.goldText}>Read the full terms of service</Txt>
+      </Pressable>
 
       {!promoApplied ? (
         <TextField
@@ -191,5 +245,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1, borderTopColor: colors.espressoLine,
   },
   routeArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  warn: { flexDirection: 'row', gap: space.xs, alignItems: 'flex-start', backgroundColor: colors.warningSoft, borderRadius: 10, padding: space.sm },
+  agreeRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', marginTop: space.md, paddingVertical: space.xs },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: colors.gold, borderColor: colors.gold },
   notes: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, gap: 2 },
 });

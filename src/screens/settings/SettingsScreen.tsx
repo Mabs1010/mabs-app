@@ -12,12 +12,12 @@ const LANGUAGES = [
   { value: 'pidgin', label: 'Pidgin' },
 ];
 
-const SUPPORT: { icon: IconName; label: string }[] = [
+const SUPPORT: { icon: IconName; label: string; doc?: 'terms' | 'privacy' }[] = [
   { icon: 'chat', label: 'Help and FAQ' },
   { icon: 'support', label: 'Contact support' },
   { icon: 'star', label: 'Rate MABS' },
-  { icon: 'lock', label: 'Privacy policy' },
-  { icon: 'file', label: 'Terms of service' },
+  { icon: 'lock', label: 'Privacy policy', doc: 'privacy' },
+  { icon: 'file', label: 'Terms of service', doc: 'terms' },
 ];
 
 function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
@@ -60,7 +60,7 @@ export default function SettingsScreen({ navigation }: any) {
       <SectionHeader title="Support" />
       <ListGroup>
         {SUPPORT.map((s) => (
-          <ListItem key={s.label} icon={s.icon} title={s.label} onPress={() => Alert.alert(s.label, 'Coming soon.')} />
+          <ListItem key={s.label} icon={s.icon} title={s.label} onPress={() => (s.doc ? navigation.navigate('Legal', { doc: s.doc }) : Alert.alert(s.label, 'Coming soon.'))} />
         ))}
       </ListGroup>
 

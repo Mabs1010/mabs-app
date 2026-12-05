@@ -146,13 +146,18 @@ export const createHireBooking = (data: {
   passengers: number; notes?: string;
   estimatedKm?: number; estimatedPrice?: number;
   promoCode?: string; paymentMethod?: string;
+  termsAccepted: true;
 }) => api.post('/bookings/hire', data);
 
 export const getHireBookings = () =>
   api.get('/bookings/hire');
 
-export const cancelHireBooking = (id: string) =>
-  api.post(`/bookings/hire/${id}/cancel`);
+/** Within 24 h of pickup the server answers 409 CANCEL_FEE with the fee until acceptFee is sent. */
+export const cancelHireBooking = (id: string, acceptFee = false) =>
+  api.post(`/bookings/hire/${id}/cancel`, acceptFee ? { acceptFee: true } : {});
+
+/** Terms of service / privacy policy text (public). */
+export const getLegal = (doc: 'terms' | 'privacy') => api.get(`/legal/${doc}`, { timeout: 10000 });
 
 export const validatePromo = (code: string) =>
   api.get('/bookings/validate-promo', { params: { code } });
@@ -233,6 +238,8 @@ export const adminApproveDriver = (id: string) => api.post(`/admin/drivers/${id}
 export const adminRejectDriver = (id: string, reason: string) => api.post(`/admin/drivers/${id}/reject`, { reason });
 export const adminHireBookings = (status = 'pending') => api.get('/admin/hire-bookings', { params: { status } });
 export const adminSetHireStatus = (id: string, status: 'confirmed' | 'cancelled') => api.post(`/admin/hire-bookings/${id}/status`, { status });
+/** Closes a hire; a late return adds the day rate per extra day. */
+export const adminReturnHire = (id: string, returnedAt?: string) => api.post(`/admin/hire-bookings/${id}/return`, returnedAt ? { returnedAt } : {});
 export const adminSosAlerts = (status: 'open' | 'resolved' = 'open') => api.get('/admin/sos', { params: { status } });
 export const adminResolveSos = (id: string, note?: string) => api.post(`/admin/sos/${id}/resolve`, { note });
 

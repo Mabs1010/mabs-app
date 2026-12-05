@@ -177,6 +177,10 @@ export default function HireScreen({ navigation, route }: any) {
         <Icon name="fuel" size={14} color={colors.gold} />
         <Txt variant="caption" color={colors.onDarkSoft} style={{ flex: 1 }}>{FUEL_POLICY}</Txt>
       </Row>
+      <Row gap={6} align="flex-start" style={{ marginTop: 4 }}>
+        <Icon name="user" size={14} color={colors.gold} />
+        <Txt variant="caption" color={colors.onDarkSoft} style={{ flex: 1 }}>A MABS driver comes with the car. No deposit.</Txt>
+      </Row>
     </Card>
   ) : null;
 
