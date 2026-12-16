@@ -119,7 +119,7 @@ export default function DriverRegisterScreen({ navigation, route }: any) {
     } catch (err: any) {
       if (!err?.response && DEMO_FALLBACKS) {
         Alert.alert('Application submitted (demo)', "The backend isn't running, so nothing was saved.",
-          [{ text: 'OK', onPress: () => navigation.navigate('Welcome') }]);
+          [{ text: 'OK', onPress: () => navigation.navigate('Welcome', undefined, { pop: true }) }]);
       } else {
         Alert.alert("Couldn't submit your application", err?.response?.data?.error ?? 'Check your connection and try again.');
       }

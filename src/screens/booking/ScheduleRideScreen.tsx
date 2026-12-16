@@ -61,11 +61,11 @@ export default function ScheduleRideScreen({ navigation }: any) {
         vehicleType, scheduledFor: when.toISOString(),
       });
       Alert.alert('Ride scheduled', `${days[selectedDay].full} at ${label}. We'll remind you 30 minutes before and find your driver 10 minutes before pickup.`,
-        [{ text: 'Done', onPress: () => navigation.navigate('MainTabs', { screen: 'RideHistory' }) }]);
+        [{ text: 'Done', onPress: () => navigation.navigate('MainTabs', { screen: 'RideHistory' }, { pop: true }) }]);
     } catch (err: any) {
       if (!err?.response && DEMO_FALLBACKS) {
         Alert.alert('Ride scheduled (demo)', `${days[selectedDay].full} at ${label}. The backend isn't running, so nothing was saved.`,
-          [{ text: 'Done', onPress: () => navigation.navigate('MainTabs') }]);
+          [{ text: 'Done', onPress: () => navigation.navigate('MainTabs', undefined, { pop: true }) }]);
       } else {
         Alert.alert("Couldn't schedule", err?.response?.data?.error ?? 'Check your connection and try again.');
       }

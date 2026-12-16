@@ -97,8 +97,7 @@ function MainTabs() {
   return (
     <Tab.Navigator
       tabBar={(props) => <Dock {...props} />}
-      screenOptions={{ headerShown: false }}
-      sceneContainerStyle={{ backgroundColor: colors.canvas }}>
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.canvas } }}>
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="RideHistory" component={RideHistoryScreen} />
       <Tab.Screen name="Wallet" component={WalletScreen} />
@@ -141,8 +140,7 @@ function DriverTabs() {
   return (
     <Tab.Navigator
       tabBar={(props) => <Dock {...props} />}
-      screenOptions={{ headerShown: false }}
-      sceneContainerStyle={{ backgroundColor: colors.canvas }}>
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.canvas } }}>
       <Tab.Screen name="DriverHome" component={DriverHomeScreen} />
       <Tab.Screen name="DriverEarnings" component={DriverEarningsScreen} />
       <Tab.Screen name="RideHistory" component={RideHistoryScreen} />

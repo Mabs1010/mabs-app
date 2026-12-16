@@ -19,7 +19,7 @@ export function openFromNotification(data: NotificationData = {}) {
         else if (!isDriver && data.rideId) {
           // e.g. a scheduled ride that was just dispatched: load it, else show Trips
           import('../services/rides').then(({ resumeRide }) => resumeRide(data.rideId!)).then((ok) => {
-            if (!ok) nav.navigate('MainTabs', { screen: 'RideHistory' });
+            if (!ok) nav.navigate('MainTabs', { screen: 'RideHistory' }, { pop: true });
           });
         } else nav.navigate(isDriver ? 'DriverTabs' : 'MainTabs', { screen: isDriver ? 'DriverHome' : 'RideHistory' });
         break;
@@ -30,10 +30,10 @@ export function openFromNotification(data: NotificationData = {}) {
         nav.navigate('Chat', data.rideId ? { rideId: data.rideId } : undefined);
         break;
       case 'Wallet':
-        if (!isDriver) nav.navigate('MainTabs', { screen: 'Wallet' });
+        if (!isDriver) nav.navigate('MainTabs', { screen: 'Wallet' }, { pop: true });
         break;
       case 'DriverHome':
-        if (isDriver) nav.navigate('DriverTabs', { screen: 'DriverHome' });
+        if (isDriver) nav.navigate('DriverTabs', { screen: 'DriverHome' }, { pop: true });
         break;
       default:
         nav.navigate('Notifications');

@@ -59,7 +59,7 @@ export default function DriverTripScreen({ route, navigation }: any) {
   useSocketEvent('ride_cancelled', ({ rideId: id }) => {
     if (id !== rideId) return;
     leaveRide(id);
-    Alert.alert('Ride cancelled', 'The rider cancelled this trip.', [{ text: 'OK', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }) }]);
+    Alert.alert('Ride cancelled', 'The rider cancelled this trip.', [{ text: 'OK', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }, { pop: true }) }]);
   }, live);
 
   // Route to the next stop; refresh after moving ~300 m.
@@ -96,7 +96,7 @@ export default function DriverTripScreen({ route, navigation }: any) {
       if (rideId) leaveRide(rideId);
       const earned = res?.data?.driverEarning ?? request?.price ?? 0;
       Alert.alert('Trip complete', `Nice work. You earned GH₵${Number(earned).toFixed(2)}.`, [
-        { text: 'Done', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }) },
+        { text: 'Done', onPress: () => navigation.navigate('DriverTabs', { screen: 'DriverHome' }, { pop: true }) },
       ]);
     }
   };

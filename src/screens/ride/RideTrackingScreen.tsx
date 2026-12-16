@@ -215,7 +215,7 @@ export default function RideTrackingScreen({ navigation }: any) {
   function finishCancelled(message?: string) {
     if (rideId) leaveRide(rideId);
     useRideStore.getState().resetRide();
-    navigation.navigate('MainTabs');
+    navigation.navigate('MainTabs', undefined, { pop: true });
     if (message) Alert.alert('Ride cancelled', message);
   }
 
@@ -417,7 +417,7 @@ export default function RideTrackingScreen({ navigation }: any) {
     return (
       <View style={[styles.desktop, { paddingTop: insets.top + space.lg }]}>
         <View style={{ width: 440 }}>
-          <IconButton icon="back" onPress={() => navigation.navigate('MainTabs')} accessibilityLabel="Back to home" />
+          <IconButton icon="back" onPress={() => navigation.navigate('MainTabs', undefined, { pop: true })} accessibilityLabel="Back to home" />
           <View style={[styles.desktopCard, { marginTop: space.lg }]}>{sheet}</View>
         </View>
         <View style={styles.desktopMap}>
@@ -435,7 +435,7 @@ export default function RideTrackingScreen({ navigation }: any) {
         <View style={[styles.radarWrap, { bottom: Math.min(420, height * 0.5) }]}><SearchRadar /></View>
       ) : null}
       <View style={[styles.topLeft, { top: insets.top + space.sm }]}>
-        <IconButton icon="back" onPress={() => navigation.navigate('MainTabs')} accessibilityLabel="Back to home" />
+        <IconButton icon="back" onPress={() => navigation.navigate('MainTabs', undefined, { pop: true })} accessibilityLabel="Back to home" />
       </View>
       <Animated.View style={[styles.sheetWrap, {
         opacity: sheetIn,

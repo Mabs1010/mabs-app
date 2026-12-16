@@ -69,7 +69,7 @@ export default function RegisterScreen({ navigation, route }: any) {
       subtitle="It takes a minute. We verify every rider to keep drivers safe too."
       onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
       footer={
-        <Pressable onPress={() => navigation.navigate('Login')} hitSlop={8}>
+        <Pressable onPress={() => navigation.navigate('Login', undefined, { pop: true })} hitSlop={8}>
           <Txt variant="small" align="center">
             Already have an account? <Txt variant="smallStrong" color={colors.goldText}>Sign in</Txt>
           </Txt>

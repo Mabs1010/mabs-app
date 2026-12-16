@@ -43,7 +43,7 @@ export default function MultiStopScreen({ navigation }: any) {
   const handleContinue = () => {
     const filled = stops.filter((s) => s.address.trim());
     if (filled.length < 2) { Alert.alert('Add your stops', 'Enter at least one stop and a final destination.'); return; }
-    navigation.navigate('BookRide', { multiStops: stops, extraCharge });
+    navigation.navigate('BookRide', { multiStops: stops, extraCharge }, { pop: true });
   };
 
   return (
