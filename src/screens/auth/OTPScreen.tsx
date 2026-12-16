@@ -15,7 +15,7 @@ export default function OTPScreen({ route, navigation }: any) {
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(30);
-  const inputs = useRef<(TextInput | null)[]>([]);
+  const inputs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
   const setUser = useAuthStore((s) => s.setUser);
   const mounted = useRef(true);
 

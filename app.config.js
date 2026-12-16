@@ -5,6 +5,8 @@ module.exports = ({ config }) => ({
   ...config,
   plugins: [
     ...(config.plugins ?? []),
+    'expo-sharing',
+    'expo-status-bar',
     ['expo-notifications', { color: '#D4A017' }],
     [
       'react-native-maps',

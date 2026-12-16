@@ -3,15 +3,9 @@
     "name": "MABS",
     "slug": "mabs-app",
     "version": "1.0.0",
-    "sdkVersion": "57.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#24140A"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.mabsgh.app",
@@ -40,7 +34,16 @@
           "locationAlwaysAndWhenInUsePermission": "MABS needs your location to find nearby drivers and track your ride."
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#24140A",
+          "imageWidth": 200
+        }
+      ]
     ],
     "extra": {
       "eas": {

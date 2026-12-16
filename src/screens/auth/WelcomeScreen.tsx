@@ -61,7 +61,7 @@ export default function WelcomeScreen({ navigation }: any) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.espresso} />
+      <StatusBar barStyle="light-content" />
       {/* soft gold glow */}
       <View style={[styles.glow, { top: -180, right: -140 }]} />
       <View style={[styles.glow, { bottom: -260, left: -220, opacity: 0.35 }]} />

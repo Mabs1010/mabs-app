@@ -158,7 +158,7 @@ export default function ChatScreen({ navigation, route }: any) {
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={<Txt variant="caption" align="center" style={{ marginBottom: space.sm }}>Messages are shared with your driver for this trip only</Txt>}
-          ListFooterComponent={typing ? <View style={{ marginTop: space.xs }}><Typing /></View> : null}
+          ListFooterComponent={typing ? <View style={{ marginTop: space.xs }}><Typing /></View> : undefined}
         />
 
         <View style={[styles.composer, { paddingBottom: insets.bottom + space.sm }]}>

@@ -2,11 +2,16 @@ const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
 
-// Some packages (e.g. zustand) ship an ESM build using `import.meta`
-// under the "exports" field, which Metro's web output can't run
-// since it serves bundles as classic (non-module) scripts.
-// Disabling package-exports resolution makes Metro fall back to the
-// plain CommonJS build instead.
-config.resolver.unstable_enablePackageExports = false;
+// zustand ships an ESM build that uses `import.meta` under its "exports"
+// field, which Metro's web output can't run (it serves classic scripts).
+// For zustand only, skip "exports" so Metro uses its CommonJS build.
+// Everything else keeps package exports on: React Native 0.88 needs them
+// (for example to find `react-native/asset-registry` for images and fonts).
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'zustand' || moduleName.startsWith('zustand/')) {
+    return context.resolveRequest({ ...context, unstable_enablePackageExports: false }, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
 
 module.exports = config;
