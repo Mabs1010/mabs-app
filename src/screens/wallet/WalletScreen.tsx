@@ -5,6 +5,7 @@ import { getWallet, topUpWallet } from '../../services/api';
 import { normalizeGhanaPhone } from '../../utils/phone';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
 import { isLiveSession } from '../../services/socket';
+import { usePaymentOptions } from '../../hooks/usePaymentOptions';
 import {
   Alert, AppBar, Button, Chip, colors, EmptyState, GhanaFlag, IconButton, IconTile, ListGroup, ListItem, LogoMark,
   radius, RadioRow, Row, Screen, SectionHeader, shadow, space, TextField, Txt, useResponsive,
@@ -46,7 +47,9 @@ export default function WalletScreen({ navigation }: any) {
   const [provider, setProvider] = useState('mtn');
   const [momoNumber, setMomoNumber] = useState('');
   const [amount, setAmount] = useState('');
+  const { momo } = usePaymentOptions();
   const [payMethod, setPayMethod] = useState<'wallet' | 'momo' | 'cash'>('momo');
+  useEffect(() => { if (!momo && payMethod === 'momo') setPayMethod('cash'); }, [momo, payMethod]);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadWallet = async () => {
@@ -103,7 +106,7 @@ export default function WalletScreen({ navigation }: any) {
         {balance.toFixed(2)}
       </Txt>
       <Row gap={space.xs} style={{ marginTop: space.lg }}>
-        <Button title="Top up" icon="plus" size="md" full={false} onPress={() => setTopupOpen(true)} style={{ flex: 1 }} />
+        <Button title={momo ? 'Top up' : 'Top up soon'} icon="plus" size="md" full={false} disabled={!momo} onPress={() => setTopupOpen(true)} style={{ flex: 1 }} />
         <Button title="History" icon="clock" variant="light" size="md" full={false} onPress={() => navigation.navigate('RideHistory')} style={{ flex: 1 }} />
       </Row>
     </View>
@@ -126,13 +129,16 @@ export default function WalletScreen({ navigation }: any) {
       ))}
     </ListGroup>
   ) : (
-    <EmptyState icon="wallet" title="No transactions yet" message="Top up with Mobile Money to pay for rides in one tap." />
+    <EmptyState icon="wallet" title="No transactions yet"
+      message={momo ? 'Top up with Mobile Money to pay for rides in one tap.' : 'Pay your driver in cash for now. Mobile Money top-ups are coming soon.'} />
   );
 
   const methods = (
     <View style={{ gap: space.xs }}>
       <RadioRow icon="wallet" title="MABS Wallet" subtitle={`GH₵${balance.toFixed(2)} available`} selected={payMethod === 'wallet'} onPress={() => setPayMethod('wallet')} />
-      <RadioRow icon="phone" title="Mobile Money" subtitle="Pay at the end of each trip" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+      {momo ? (
+        <RadioRow icon="phone" title="Mobile Money" subtitle="Pay at the end of each trip" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+      ) : null}
       <RadioRow icon="cash" title="Cash" subtitle="Pay your driver directly" selected={payMethod === 'cash'} onPress={() => setPayMethod('cash')} />
     </View>
   );
@@ -165,7 +171,7 @@ export default function WalletScreen({ navigation }: any) {
         </>
       )}
 
-      <Modal visible={topupOpen} transparent animationType="fade" onRequestClose={() => setTopupOpen(false)}>
+      <Modal visible={topupOpen && momo} transparent animationType="fade" onRequestClose={() => setTopupOpen(false)}>
         <Pressable style={styles.overlay} onPress={() => setTopupOpen(false)}>
           <Pressable style={styles.sheet}>
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

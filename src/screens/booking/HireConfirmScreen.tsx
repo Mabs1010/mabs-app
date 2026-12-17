@@ -11,6 +11,7 @@ import { isLiveSession } from '../../services/socket';
 import { dmyToIso } from '../../utils/date';
 import { hireZone } from '../../utils/zones';
 import { DEMO_FALLBACKS } from '../../utils/devMode';
+import { usePaymentOptions } from '../../hooks/usePaymentOptions';
 import { DEFAULT_HIRE_POLICY, HirePolicy, hireRules, hoursUntil } from '../../utils/hirePolicy';
 
 // Offline/demo promo list — only used when the backend can't be reached in dev.
@@ -21,7 +22,10 @@ export default function HireConfirmScreen({ navigation }: any) {
   const [promoCode, setPromoCode] = useState('');
   const [promoApplied, setPromoApplied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const { momo } = usePaymentOptions();
   const [payMethod, setPayMethod] = useState<'wallet' | 'momo' | 'cash'>('momo');
+  // Cash-only launch: never leave Mobile Money picked when it's switched off.
+  useEffect(() => { if (!momo && payMethod === 'momo') setPayMethod('cash'); }, [momo, payMethod]);
   const [promoError, setPromoError] = useState('');
   // The customer must tick "I agree" before booking; the server checks it too.
   const [agreed, setAgreed] = useState(false);
@@ -163,9 +167,12 @@ export default function HireConfirmScreen({ navigation }: any) {
 
       <SectionHeader title="Payment" />
       <View style={{ gap: space.xs }}>
-        <RadioRow icon="phone" title="Mobile Money" subtitle="MTN, Telecel or AirtelTigo" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+        {momo ? (
+          <RadioRow icon="phone" title="Mobile Money" subtitle="MTN, Telecel or AirtelTigo" selected={payMethod === 'momo'} onPress={() => setPayMethod('momo')} />
+        ) : null}
         <RadioRow icon="wallet" title="MABS Wallet" subtitle="Pay from your balance" selected={payMethod === 'wallet'} onPress={() => setPayMethod('wallet')} />
         <RadioRow icon="cash" title="Cash" subtitle="Pay the driver directly" selected={payMethod === 'cash'} onPress={() => setPayMethod('cash')} />
+        {!momo ? <Txt variant="small">Mobile Money is coming soon.</Txt> : null}
       </View>
 
       <SectionHeader title="Price" />

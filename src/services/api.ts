@@ -252,6 +252,8 @@ export const sendSos = (body: { rideId?: string | null; latitude?: number; longi
 export const markSosSafe = (id: string) => api.post(`/safety/sos/${id}/safe`);
 
 // ── Payments ────────────────────────────────────────────────
+export const getPaymentOptions = () =>
+  api.get<{ momo: boolean; methods: string[] }>('/payments/options', { timeout: 8000 });
 export const topUpWallet = (amount: number, phone: string, provider: string) =>
   api.post('/payments/topup', { amount, phone, provider });
 
