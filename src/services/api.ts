@@ -1,9 +1,9 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/authStore';
 import { DEV_TOKEN } from '../utils/devMode';
+import { getToken } from './tokenStore';
 
 /**
  * Where the API lives. Set EXPO_PUBLIC_API_URL (EAS environment variables for
@@ -21,6 +21,10 @@ const devHost = () => {
 };
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? 'http://auto:3000/api' : 'https://api.mabsgh.com/api');
 export const API_BASE_URL = RAW_API_URL.replace('://auto', `://${devHost()}`);
+// Installed builds only ever talk to the server over HTTPS, so sign-in codes,
+// tokens, locations and payments can't be read or changed on the way.
+// (app.config.js also refuses to build with a non-HTTPS address.)
+const INSECURE_API = !__DEV__ && !API_BASE_URL.startsWith('https://');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -45,7 +49,8 @@ export const clearAdminToken = () => { adminSession = null; };
 
 // Attach token to every request
 api.interceptors.request.use(async (config) => {
-  const token = await AsyncStorage.getItem('token');
+  if (INSECURE_API) throw new Error('Refusing to send data over an insecure (non-HTTPS) connection');
+  const token = await getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   const admin = config.url?.startsWith('/admin/') ? getAdminToken() : null;
   if (admin) config.headers['X-Admin-Token'] = admin;

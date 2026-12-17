@@ -20,6 +20,7 @@
         "backgroundColor": "#D4A017"
       },
       "package": "com.mabsgh.app",
+      "allowBackup": false,
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",

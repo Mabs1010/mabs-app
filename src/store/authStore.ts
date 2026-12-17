@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clearToken, getToken, setToken } from '../services/tokenStore';
 
 export type IDType = 'ghana_card' | 'voters_id';
 
@@ -93,13 +94,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   setUser: async (user, token) => {
-    await AsyncStorage.setItem('token', token);
+    await setToken(token);
     await AsyncStorage.setItem('user', JSON.stringify(user));
     set({ user, token, isAuthenticated: true });
   },
 
   logout: async () => {
-    await AsyncStorage.multiRemove(['token', 'user']);
+    await clearToken();
+    await AsyncStorage.removeItem('user');
     set({ user: null, token: null, isAuthenticated: false });
   },
 
@@ -112,9 +114,8 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   restoreSession: async () => {
     try {
-      const [token, userJson] = await AsyncStorage.multiGet(['token', 'user']);
-      const tokenVal = token[1];
-      const userVal = userJson[1];
+      const tokenVal = await getToken();
+      const userVal = await AsyncStorage.getItem('user');
       if (tokenVal && userVal) {
         set({ token: tokenVal, user: fromApiUser(JSON.parse(userVal)), isAuthenticated: true });
       }
