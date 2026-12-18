@@ -31,6 +31,22 @@ module.exports = ({ config }) => ({
     'expo-status-bar',
     ['expo-notifications', { color: '#D4A017' }],
     [
+      'expo-build-properties',
+      {
+        android: {
+          // Release builds shrink the code with R8, which stripped the database
+          // class Android's WorkManager loads by name at start-up, so the app
+          // closed the moment it opened. Keep WorkManager and Room databases.
+          extraProguardRules: [
+            '-keep class androidx.work.** { *; }',
+            '-keep class * extends androidx.room.RoomDatabase { *; }',
+            '-keep class androidx.room.** { *; }',
+            '-dontwarn androidx.work.**',
+          ].join('\n'),
+        },
+      },
+    ],
+    [
       'react-native-maps',
       {
         androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY,
