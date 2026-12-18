@@ -18,9 +18,22 @@ security design is summarised below).
 
 ## Try it
 
+<p align="center">
+  <a href="https://github.com/Mabs1010/mabs-app/releases/latest/download/mabs-demo.apk">
+    <img src="https://img.shields.io/badge/Download-Android%20demo%20(APK)-D4A017?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android demo (APK)" />
+  </a>
+</p>
+
 The **demo build** is a complete Android app that runs on built-in sample data,
 with no server or account needed. Sign in with any phone number and any 6-digit
 code, or tap **Explore without signing in**.
+
+**To install:** open the link above on an Android phone, open the downloaded
+file, allow installing from this source if asked, then tap **Install**. Android
+may warn that the app isn't from the Play Store; that's expected for a demo.
+All releases are on the [Releases page](https://github.com/Mabs1010/mabs-app/releases).
+
+To build it yourself:
 
 ```powershell
 eas build -p android --profile demo
