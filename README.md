@@ -6,7 +6,8 @@ intercity or multi-day travel, and track their driver live. Drivers get their
 own app mode, and staff get an admin dashboard.
 
 Built with **React Native (Expo SDK 58)** and **TypeScript**, talking to a
-Node.js + Supabase backend ([mabs-backend](https://github.com/Mabs1010/mabs-backend)).
+Node.js + Supabase backend (kept in a private repository; the
+security design is summarised below).
 
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="200" alt="Home" />
