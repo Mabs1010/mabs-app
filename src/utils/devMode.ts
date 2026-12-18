@@ -7,7 +7,14 @@ import type { User } from '../store/authStore';
  * They are ONLY active in development builds. Release builds always surface the
  * real API error instead of silently faking a successful login, ride or booking.
  */
-export const DEMO_FALLBACKS = __DEV__;
+export const DEMO_FALLBACKS = __DEV__ || process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
+
+/**
+ * Demo build (eas build --profile demo): a stand-alone app for showing MABS
+ * without a server. It never goes online; every screen runs on sample data,
+ * and sign-in accepts any number and any 6-digit code.
+ */
+export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
 /** Token used by the dev-only "skip login" shortcut. The backend will reject it. */
 export const DEV_TOKEN = 'dev-token';

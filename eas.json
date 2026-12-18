@@ -25,6 +25,15 @@
       },
       "environment": "production",
       "autoIncrement": true
+    },
+    "demo": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_DEMO_MODE": "true"
+      }
     }
   },
   "submit": {

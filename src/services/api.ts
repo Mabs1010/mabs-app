@@ -2,7 +2,7 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { useAuthStore } from '../store/authStore';
-import { DEV_TOKEN } from '../utils/devMode';
+import { DEMO_MODE, DEV_TOKEN } from '../utils/devMode';
 import { getToken } from './tokenStore';
 
 /**
@@ -24,7 +24,7 @@ export const API_BASE_URL = RAW_API_URL.replace('://auto', `://${devHost()}`);
 // Installed builds only ever talk to the server over HTTPS, so sign-in codes,
 // tokens, locations and payments can't be read or changed on the way.
 // (app.config.js also refuses to build with a non-HTTPS address.)
-const INSECURE_API = !__DEV__ && !API_BASE_URL.startsWith('https://');
+const INSECURE_API = !__DEV__ && !DEMO_MODE && !API_BASE_URL.startsWith('https://');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -49,6 +49,8 @@ export const clearAdminToken = () => { adminSession = null; };
 
 // Attach token to every request
 api.interceptors.request.use(async (config) => {
+  // Demo build: no server. Fail at once like "offline", so each screen uses its sample data.
+  if (DEMO_MODE) throw Object.assign(new Error('Demo mode: offline'), { config });
   if (INSECURE_API) throw new Error('Refusing to send data over an insecure (non-HTTPS) connection');
   const token = await getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;

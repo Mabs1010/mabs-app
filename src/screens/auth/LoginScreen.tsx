@@ -3,7 +3,7 @@ import { Pressable, StatusBar, View } from 'react-native';
 import { driverSendOTP, sendOTP } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { normalizeGhanaPhone } from '../../utils/phone';
-import { DEMO_FALLBACKS, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
+import { DEMO_FALLBACKS, DEMO_MODE, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
 import AuthLayout from '../../components/AuthLayout';
 import { Alert, Button, colors, GhanaFlag, Row, space, TextField, Txt } from '../../ui';
 
@@ -60,7 +60,7 @@ export default function LoginScreen({ navigation, route }: any) {
             </Txt>
           </Pressable>
           {DEMO_FALLBACKS ? (
-            <Button title="Dev: skip login" variant="secondary" size="sm" icon="zap" onPress={handleDevSkip} />
+            <Button title={DEMO_MODE ? 'Explore without signing in' : 'Dev: skip login'} variant="secondary" size="sm" icon="zap" onPress={handleDevSkip} />
           ) : null}
         </View>
       }>

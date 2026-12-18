@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE as GOOGLE } from 'react-native-maps';
+import Constants from 'expo-constants';
 import { colors } from '../ui';
+import * as StandIn from './StandInMap';
 
 /**
  * Native maps (iOS/Android) via react-native-maps. Same API as the web
@@ -10,7 +12,14 @@ import { colors } from '../ui';
  * Android uses Google Maps (needs GOOGLE_MAPS_ANDROID_KEY at build time);
  * iOS uses Apple Maps unless a Google iOS key is configured.
  */
-export const PROVIDER_GOOGLE = GOOGLE;
+// Android builds without a Google Maps key (e.g. the demo build) would show a
+// blank grey map, so they draw MABS's own stand-in map instead. Expo Go has
+// its own key and always uses Google Maps.
+const USE_STAND_IN = Platform.OS === 'android'
+  && Constants.executionEnvironment !== 'storeClient'
+  && !Constants.expoConfig?.extra?.hasGoogleMapsKey;
+
+export const PROVIDER_GOOGLE = USE_STAND_IN ? StandIn.PROVIDER_GOOGLE : GOOGLE;
 
 type Region = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 type Coord = { latitude: number; longitude: number };
@@ -30,7 +39,7 @@ const MAP_STYLE = [
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#cfe3ee' }] },
 ];
 
-export function SafeMapView({
+function GoogleMapView({
   style, children, region, showsUserLocation, centerOffsetY = 0, fitTo, ...rest
 }: {
   style?: any; children?: React.ReactNode; region?: Region; showsUserLocation?: boolean;
@@ -86,7 +95,7 @@ export function SafeMapView({
  * Custom markers render a React view into a bitmap. Tracking view changes is
  * expensive, so it's on briefly (to capture the first render) and then off.
  */
-export function SafeMarker({
+function GoogleMarker({
   coordinate, children, title, anchor,
 }: { coordinate?: Coord; title?: string; children?: React.ReactNode; anchor?: { x: number; y: number }; [key: string]: any }) {
   const [track, setTrack] = useState(true);
@@ -102,9 +111,13 @@ export function SafeMarker({
   );
 }
 
-export function SafePolyline({
+function GooglePolyline({
   coordinates, strokeColor = colors.espresso, strokeWidth = 4,
 }: { coordinates?: Coord[]; strokeColor?: string; strokeWidth?: number; [key: string]: any }) {
   if (!coordinates || coordinates.length < 2) return null;
   return <Polyline coordinates={coordinates} strokeColor={strokeColor} strokeWidth={strokeWidth} lineCap="round" lineJoin="round" />;
 }
+
+export const SafeMapView = USE_STAND_IN ? StandIn.SafeMapView : GoogleMapView;
+export const SafeMarker = USE_STAND_IN ? StandIn.SafeMarker : GoogleMarker;
+export const SafePolyline = USE_STAND_IN ? StandIn.SafePolyline : GooglePolyline;

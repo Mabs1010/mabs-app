@@ -5,7 +5,7 @@
 // HTTPS. Stop the build early instead of shipping an app that can't sign in
 // or that would send data unencrypted.
 const profile = process.env.EAS_BUILD_PROFILE;
-if (profile && profile !== 'development') {
+if (profile && profile !== 'development' && profile !== 'demo') {
   const url = process.env.EXPO_PUBLIC_API_URL || '';
   if (!url.startsWith('https://')) {
     throw new Error(
@@ -20,6 +20,11 @@ if (profile && profile !== 'development') {
 
 module.exports = ({ config }) => ({
   ...config,
+  extra: {
+    ...config.extra,
+    // Without a key, Android builds draw MABS's own stand-in map instead of a blank Google map.
+    hasGoogleMapsKey: Boolean(process.env.GOOGLE_MAPS_ANDROID_KEY),
+  },
   plugins: [
     ...(config.plugins ?? []),
     'expo-sharing',
