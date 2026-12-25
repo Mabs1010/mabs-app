@@ -4,7 +4,7 @@ import AuthLayout from '../../components/AuthLayout';
 import { Alert, Button, colors, fonts, radius, space, Txt } from '../../ui';
 import { verifyOTP, sendOTP, registerUser, driverVerifyOTP, driverSendOTP, registerDriver } from '../../services/api';
 import { useAuthStore, fromApiUser } from '../../store/authStore';
-import { DEMO_FALLBACKS, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
+import { DEMO_FALLBACKS, DEMO_MODE, DEV_DRIVER, DEV_TOKEN, DEV_USER } from '../../utils/devMode';
 
 export default function OTPScreen({ route, navigation }: any) {
   // pendingRegistration is set when the user came from the Register screen:
@@ -106,8 +106,11 @@ export default function OTPScreen({ route, navigation }: any) {
     } catch (err: any) {
       if (!mounted.current) return;
       if (!err?.response && DEMO_FALLBACKS) {
-        // Dev only: backend unreachable — log in with the mock rider.
-        await setUser({ ...(isDriver ? DEV_DRIVER : DEV_USER), phone }, DEV_TOKEN);
+        // Demo/dev only: backend unreachable — log in with the sample account,
+        // showing the details typed on the Create account screen, if any.
+        const { name, email, idType, idNumber } = pendingRegistration ?? {};
+        const typed = pendingRegistration ? { name, email, idType, idNumber } : {};
+        await setUser({ ...(isDriver ? DEV_DRIVER : DEV_USER), ...typed, phone }, DEV_TOKEN);
         return;
       }
       // Previously ANY error (including a wrong code) logged the user in as a
@@ -126,6 +129,10 @@ export default function OTPScreen({ route, navigation }: any) {
       await (isDriver ? driverSendOTP(phone) : sendOTP(phone));
       Alert.alert('Code Resent', `A new code was sent to ${phone}`);
     } catch (err: any) {
+      if (DEMO_MODE) {
+        Alert.alert('Demo app', 'No code is sent in the demo. Enter any 6 digits.');
+        return;
+      }
       Alert.alert('Could not resend code', err?.response?.data?.error ?? 'Please try again shortly.');
     }
   };
@@ -142,11 +149,11 @@ export default function OTPScreen({ route, navigation }: any) {
     <AuthLayout
       title="Enter the code"
       step={pendingRegistration || pendingDriverRegistration ? 'Last step' : undefined}
-      subtitle={
+      subtitle={DEMO_MODE ? 'This is the demo app, so no code is sent. Enter any 6 digits to continue.' : (
         <Txt variant="body" color={colors.inkSoft}>
           We sent a 6-digit code to <Txt variant="bodyStrong">{phone || 'your phone'}</Txt>
         </Txt>
-      }
+      )}
       onBack={() => navigation.goBack()}
       footer={
         <View style={{ alignItems: 'center', gap: space.md }}>
@@ -189,7 +196,7 @@ export default function OTPScreen({ route, navigation }: any) {
 const styles = StyleSheet.create({
   otpRow: { flexDirection: 'row', gap: space.xs, justifyContent: 'space-between' },
   otpBox: {
-    flex: 1, maxWidth: 60, aspectRatio: 0.86, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border,
+    flex: 1, minWidth: 0, maxWidth: 60, aspectRatio: 0.86, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border,
     backgroundColor: colors.surface, textAlign: 'center', fontSize: 24, fontFamily: fonts.bold, color: colors.ink,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
   },

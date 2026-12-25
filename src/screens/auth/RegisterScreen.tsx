@@ -6,6 +6,7 @@ import { Alert, Button, colors, GhanaFlag, Row, Segmented, TextField, Txt } from
 import { registerUser, sendOTP } from '../../services/api';
 import { useAuthStore, fromApiUser } from '../../store/authStore';
 import { normalizeGhanaPhone } from '../../utils/phone';
+import { DEMO_FALLBACKS } from '../../utils/devMode';
 
 /**
  * Two ways in:
@@ -56,6 +57,12 @@ export default function RegisterScreen({ navigation, route }: any) {
         navigation.navigate('OTP', { phone, pendingRegistration: details });
       }
     } catch (err: any) {
+      if (!err?.response && DEMO_FALLBACKS && !registrationToken) {
+        // Demo/dev only: no server to text a code, so carry on to the code
+        // screen, which accepts any 6 digits (same as signing in).
+        navigation.navigate('OTP', { phone, pendingRegistration: details });
+        return;
+      }
       Alert.alert('Registration failed', err?.response?.data?.error ?? 'Please try again.');
     } finally {
       setLoading(false);
