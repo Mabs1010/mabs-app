@@ -16,6 +16,14 @@ security design is summarised below).
   <img src="docs/screenshots/hire.jpg" width="200" alt="Vehicle hire" />
 </p>
 
+## Watch the demo
+
+https://github.com/user-attachments/assets/a7bb14b6-5089-441e-8011-a518574d8c90
+
+A 90-second tour with voice-over: signing up, booking a ride, following the
+driver, hiring a car, safety, payments and the driver side. It was filmed from
+the web version with sample data; the Android demo draws a simpler map.
+
 ## Try it
 
 <p align="center">
